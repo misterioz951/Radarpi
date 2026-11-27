@@ -146,7 +146,7 @@ async function htScan(){
       if(fx)for(const i of res){if(!(i.m&&i.m.length))continue;
         try{const o=await htOddsFor(i,fx);if(o.err)HT.m[i.ev].oerr=o.err,HT.m[i.ev].seen=o.seen;else HT.m[i.ev].o=o}
         catch(err){HT.m[i.ev].oerr=String(err.message||err).slice(0,140)}}
-      res.forEach(i=>htRender(i.ev));
+      res.forEach(i=>htRender(i.ev));try{alertDescanso()}catch{}
     }else if(!cfg.af){res.forEach(i=>{HT.m[i.ev].oerr='sin llave de API-Football en Ajustes: escribe tú la cuota';htRender(i.ev)})}
     msg.textContent=`${found.length} partido${found.length===1?'':'s'} en descanso${fail?` · ${fail} liga${fail===1?'':'s'} sin respuesta`:''}.`;
   }catch(err){msg.textContent='No se pudo leer ESPN: '+String(err.message||err).slice(0,80)}
@@ -157,7 +157,7 @@ async function htRefOdds(ev){
   const M=HT.m[ev];if(!M||!M.i.fid){toast('Este partido no está enlazado con API-Football.');return}
   const el=document.getElementById('htq_status_'+ev);if(el)el.textContent='Actualizando…';
   try{const o=await htRefreshOdds(M.i);if(o.err){M.oerr=o.err;M.seen=o.seen}else{M.o=o;M.oerr=null}}catch(err){M.oerr=String(err.message||err).slice(0,140)}
-  htRender(ev);
+  htRender(ev);try{alertDescanso()}catch{}
 }
 
 // ---------- Tarjeta ----------
@@ -233,5 +233,11 @@ function htLogDraw(){
   const list=P.slice(0,40).map(k=>{const ch=k.res==='w'?'<span class="ch ok">Ganado</span>':k.res==='l'?'<span class="ch bad">Perdido</span>':'<span class="ch am">Pendiente</span>';
     return `<div class="ht-li"><div><b>${esc(k.m)}</b><small>${esc(k.mk)} · @${k.q} · stake ${k.s} · ${Math.round((k.pc||k.p)*100)}% · ${k.src==='live'?'cuota en vivo':'cuota escrita'}${k.ht?` · descanso ${k.ht[0]}-${k.ht[1]}`:''}${k.sc?` · final ${k.sc}`:''}</small></div><div class="ht-lb">${ch}${k.res?`<button class="btn s" onclick="htSet('${k.id}',null)">↺</button>`:`<button class="btn s" onclick="htSet('${k.id}','w')">✓</button><button class="btn s" onclick="htSet('${k.id}','l')">✗</button>`}<button class="btn s" onclick="htDel('${k.id}')">🗑</button></div></div>`}).join('');
   el.innerHTML=`<details class="card htlog" open><summary><b>Registro de descanso</b> <small>${P.length} pick${P.length===1?'':'s'}</small></summary>${sum}<button class="btn s wide" id="htLogRef" onclick="htLogRefresh()">Actualizar resultados</button><div class="ht-lst">${list}</div></details>`;
+}
+function alertDescanso(){
+  if(typeof alFire!=='function'||!AL.on)return;const items=[];
+  Object.values(HT.m).forEach(M=>{if(!M.o||!M.i.m)return;const fair=htFair(M.o.q);
+    M.i.m.forEach(r=>{const q=M.o.q[r.n];if(!q)return;const e=htEval(r,q,fair);if(e.rec&&e.edge>=AL.edge&&r.pc>=AL.p)items.push({key:M.i.ev+':'+r.n,body:`${M.i.hn} ${M.i.hh}-${M.i.ha} ${M.i.wn} · ${r.n} @${q} (${Math.round(r.pc*100)}% · +${Math.round(e.edge*100)}%)`})})});
+  alFire(items,'Descanso');
 }
 (function(){const b=document.getElementById('htBtn');if(b)b.addEventListener('click',htScan);htLogDraw();htSettle().then(n=>{if(n)htLogDraw()}).catch(()=>{})})();

@@ -1,0 +1,41 @@
+/* ===== Rendimiento general: acierto, lo que prometía el modelo y retorno por tipo de pick ===== */
+function perfRows(){
+  const L=(k,d)=>LS(k,d)||d,F=L('picks',[]),N=L('nbapicks',[]),C=L('combipicks',[]),H=L('htpicks',[]),K=L('radarpi_corners_picks_v1',[]);
+  const side=x=>(x.meta&&x.meta.side)||(/\bMás\b/.test(x.t||'')?'Más':/\bMenos\b/.test(x.t||'')?'Menos':'');
+  const ckind=c=>c.single?'s':c.legs.every(l=>l.slug==='nba')?'n':c.legs.every(l=>l.slug!=='nba')?'f':'m';
+  const fam=x=>typeof grp==='function'?grp(x.mk):'Fútbol';
+  return[
+    ['Fútbol · todos los picks',F],
+    ['Fútbol · resultado y doble oportunidad',F.filter(x=>fam(x)==='Resultado')],
+    ['Fútbol · goles totales',F.filter(x=>fam(x)==='Goles totales')],
+    ['Fútbol · ambos marcan',F.filter(x=>fam(x)==='Ambos marcan')],
+    ['NBA · jugador «Más»',N.filter(x=>x.st!=='Partido'&&side(x)==='Más')],
+    ['NBA · jugador «Menos»',N.filter(x=>x.st!=='Partido'&&side(x)==='Menos')],
+    ['NBA · mercados de partido',N.filter(x=>x.st==='Partido')],
+    ['Combinadas de fútbol',C.filter(c=>ckind(c)==='f')],
+    ['Combinadas de NBA',C.filter(c=>ckind(c)==='n')],
+    ['Combinadas de NBA con líneas alternativas',C.filter(c=>ckind(c)==='n'&&c.legs.some(l=>/\(alt\.\)/.test(l.market||'')))],
+    ['Combinadas mixtas',C.filter(c=>ckind(c)==='m')],
+    ['Líneas sueltas de Combi',C.filter(c=>ckind(c)==='s')],
+    ['Descanso (2.ª parte)',H],
+    ['Córners',K.map(x=>({res:x.res,p:x.prob,q:x.odd}))]
+  ];
+}
+function perfStat(rows){
+  const D=rows.filter(x=>(x.res==='w'||x.res==='l')&&x.p!=null);const n=D.length;if(!n)return{n:0,pend:rows.filter(x=>!x.res).length};
+  const w=D.filter(x=>x.res==='w').length,pm=D.reduce((t,x)=>t+x.p,0)/n,q=D.filter(x=>x.q>1),roi=q.length?q.reduce((t,x)=>t+(x.res==='w'?x.q-1:-1),0)/q.length:null;
+  return{n,w,hit:w/n,pm,roi,pend:rows.filter(x=>!x.res).length};
+}
+function perfDraw(){
+  const el=document.getElementById('perfRoot');if(!el)return;
+  const rows=perfRows().map(([t,r])=>({t,s:perfStat(r)})).filter(x=>x.s.n||x.s.pend);
+  if(!rows.length){el.innerHTML='';return}
+  const chip=s=>s.n<20?'<span class="ch am">pocos datos</span>':s.hit<s.pm-.08?'<span class="ch bad">optimista</span>':(s.roi!=null&&s.roi>0)?'<span class="ch ok">va bien</span>':'<span class="ch am">regular</span>';
+  el.innerHTML='<div class="card perf"><h2>Rendimiento general</h2><p class="status">Acierto real contra lo que prometía el modelo, y retorno por unidad con cuotas registradas. Con menos de 20 resueltos puede ser suerte.</p>'
+   +rows.map(({t,s})=>s.n?`<div class="pf-r"><div><b>${t}</b><small>${s.w}/${s.n} acertados (${Math.round(s.hit*100)}%) · prometía ${Math.round(s.pm*100)}%${s.pend?' · '+s.pend+' pendientes':''}</small></div><div class="pf-v"><b class="${s.roi==null?'':s.roi>=0?'ok':'bad'}">${s.roi==null?'–':(s.roi>=0?'+':'')+Math.round(s.roi*100)+'%'}</b>${chip(s)}</div></div>`
+     :`<div class="pf-r"><div><b>${t}</b><small>${s.pend} pendientes, sin resultados todavía</small></div></div>`).join('')+'</div>';
+}
+(function(){
+  perfDraw();
+  try{const f=switchRadarTab;switchRadarTab=function(t){const r=f.apply(this,arguments);if(t==='m')try{perfDraw()}catch{}return r}}catch{}
+})();

@@ -683,3 +683,5 @@ html[data-theme="sand"] .acts2 .btn:first-child,html[data-theme="sand"] .mc .act
 .ht-li b{display:block;font-size:14px}.ht-li small{color:var(--mut);font-size:12px}.ht-lb{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
 
 .cw-act{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:4px 0 12px}.cw-act input{width:96px;padding:8px 10px;border-radius:10px;border:1px solid var(--ln);background:var(--card);color:var(--ink);font:600 15px var(--f-b)}
+.perf{margin-top:14px}.pf-r{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--ln)}
+.pf-r b{font-size:14px}.pf-r small{display:block;color:var(--mut);font-size:12px;margin-top:2px}.pf-v{display:flex;flex-direction:column;align-items:flex-end;gap:4px;text-align:right}.pf-v>b{font:800 18px var(--f-d)}
