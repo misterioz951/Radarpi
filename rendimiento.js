@@ -33,7 +33,7 @@ function perfDraw(){
   const chip=s=>s.n<20?'<span class="ch am">pocos datos</span>':s.hit<s.pm-.08?'<span class="ch bad">optimista</span>':(s.roi!=null&&s.roi>0)?'<span class="ch ok">va bien</span>':'<span class="ch am">regular</span>';
   el.innerHTML='<div class="card perf"><h2>Rendimiento general</h2><p class="status">Acierto real contra lo que prometía el modelo, y retorno por unidad con cuotas registradas. Con menos de 20 resueltos puede ser suerte.</p>'
    +rows.map(({t,s})=>s.n?`<div class="pf-r"><div><b>${t}</b><small>${s.w}/${s.n} acertados (${Math.round(s.hit*100)}%) · prometía ${Math.round(s.pm*100)}%${s.pend?' · '+s.pend+' pendientes':''}</small></div><div class="pf-v"><b class="${s.roi==null?'':s.roi>=0?'ok':'bad'}">${s.roi==null?'–':(s.roi>=0?'+':'')+Math.round(s.roi*100)+'%'}</b>${chip(s)}</div></div>`
-     :`<div class="pf-r"><div><b>${t}</b><small>${s.pend} pendientes, sin resultados todavía</small></div></div>`).join('')+'</div>';
+     :`<div class="pf-r"><div><b>${t}</b><small>${s.pend} pendientes, sin resultados todavía</small></div></div>`).join('')+(()=>{const N=LS('nbapicks',[])||[];return N.some(x=>['REB','PRA','3PM'].includes(x.st))?'<p class="status">Nota: los picks de NBA de rebotes, PRA y triples guardados antes de la v24 se calcularon con rebotes y triples en 0 (error de lectura de ESPN). Sus resultados no son fiables; los de puntos y asistencias no se vieron afectados.</p>':''})()+'</div>';
 }
 (function(){
   perfDraw();

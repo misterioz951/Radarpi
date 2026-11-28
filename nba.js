@@ -65,9 +65,11 @@ async function nbaApiTeamPlayers(ab){
 // ---- Estadísticas de jugadores (ESPN gamelog), cache compacto ----
 function parseGL(j){
   if(!j||typeof j!=='object')return [];
-  const labels=Array.isArray(j.names)?j.names:(Array.isArray(j.labels)?j.labels:[]);
-  const ix=(...names)=>{for(const n of names){const i=labels.findIndex(x=>String(x).toUpperCase()===n);if(i>=0)return i}return -1};
-  const iM=ix('MIN','MINUTES'),iP=ix('PTS','POINTS'),iR=ix('REB','REBOUNDS'),iA=ix('AST','ASSISTS'),i3=ix('3PT','3PM','3P');
+  // ESPN manda dos listas paralelas: labels (MIN, REB, 3PT, PTS…) y names (minutes, totalRebounds, threePointFieldGoalsMade-…, points).
+  // Antes solo se miraba names y «totalRebounds»/«threePoint…» no coincidían: los rebotes y los triples se leían como 0 (PRA salía como PTS+AST).
+  const L1=Array.isArray(j.labels)?j.labels:[],L2=Array.isArray(j.names)?j.names:[];
+  const ix=(...names)=>{for(const arr of [L1,L2])for(const n of names){const i=arr.findIndex(x=>String(x).toUpperCase().replace(/\s/g,'')===n);if(i>=0)return i}return -1};
+  const iM=ix('MIN','MINUTES'),iP=ix('PTS','POINTS'),iR=ix('REB','REBOUNDS','TOTALREBOUNDS','TOTREB'),iA=ix('AST','ASSISTS'),i3=ix('3PT','3PM','3P','THREEPOINTFIELDGOALSMADE-THREEPOINTFIELDGOALSATTEMPTED','THREEPOINTFIELDGOALSMADE');
   const ev=j.events||{},out=[];
   const pushEvent=(e,st)=>{
     if(!e)return;
@@ -86,7 +88,7 @@ function parseGL(j){
     const minutes=parseFloat(String(min??'0').replace(':','.'))||0;
     const number=v=>{const n=parseFloat(String(v??'0').replace(',','.'));return Number.isFinite(n)?n:0};
     const made=String(threes??'0').match(/^\s*(\d+)/);
-    out.push({d:date,r:[minutes,number(pts),number(reb),number(ast),made?+made[1]:number(threes)]});
+    out.push({d:date,r:[minutes,iP<0?null:number(pts),iR<0?null:number(reb),iA<0?null:number(ast),i3<0?null:(made?+made[1]:number(threes))]});   // columna no encontrada = null (no 0): ese dato no se usa
   };
   const types=Array.isArray(j.seasonTypes)?j.seasonTypes:[];
   for(const st of types){
@@ -104,7 +106,7 @@ function parseGL(j){
   return out.filter(x=>x.r.some(v=>v>0));
 }
 async function glog(id){
-  const C=LS('nba_gl_v2',{}),c=C[id];if(c&&Date.now()-c.t<6*36e5&&c.g&&c.g.length)return c.g;
+  const C=LS('nba_gl_v3',{}),c=C[id];if(c&&Date.now()-c.t<6*36e5&&c.g&&c.g.length)return c.g;
   const se=seasonEnd(),cut=(se-1)+'-10-01';let all=[];
   try{all=parseGL(await nbj(NW+'athletes/'+id+'/gamelog'))}catch{}
   if(all.filter(x=>x.d>=cut).length<10){
@@ -113,11 +115,11 @@ async function glog(id){
     }
   }
   const seen=new Set(),g=all.filter(x=>x.d&&!seen.has(x.d)&&seen.add(x.d)).sort((a,b)=>b.d.localeCompare(a.d)).slice(0,15).map(x=>x.r.concat(x.d>=cut?1:0));
-  const C2=LS('nba_gl_v2',{});C2[id]={t:Date.now(),g};for(const k in C2)if(Date.now()-C2[k].t>36e5*36)delete C2[k];SV('nba_gl_v2',C2);return g
+  const C2=LS('nba_gl_v3',{});C2[id]={t:Date.now(),g};for(const k in C2)if(Date.now()-C2[k].t>36e5*36)delete C2[k];SV('nba_gl_v3',C2);return g
 }
 const STX={pts:['PTS',1],reb:['REB',2],ast:['AST',3],tp:['3PM',4],pra:['PRA',0]};
-const val=(r,s)=>s==='pra'?r[1]+r[2]+r[3]:r[STX[s][1]];
-function proj(rows,s){const a=rows.filter(r=>r[0]>=8).slice(0,12).map(r=>val(r,s));if(a.length<3)return null;let w=0,m=0;a.forEach((x,i)=>{const k=i<5?1.4:.6;m+=x*k;w+=k});m/=w;
+const val=(r,s)=>{if(s==='pra')return(r[1]==null||r[2]==null||r[3]==null)?null:r[1]+r[2]+r[3];const v=r[STX[s][1]];return v==null?null:v};
+function proj(rows,s){const a=rows.filter(r=>r[0]>=8).slice(0,12).map(r=>val(r,s)).filter(x=>x!=null);if(a.length<3)return null;let w=0,m=0;a.forEach((x,i)=>{const k=i<5?1.4:.6;m+=x*k;w+=k});m/=w;
   const mu=a.reduce((t,x)=>t+x,0)/a.length,v=a.reduce((t,x)=>t+(x-mu)**2,0)/Math.max(1,a.length-1);
   return{a,m,v:Math.max(v,m*1.05),med:[...a].sort((x,y)=>x-y)[a.length>>1],cur:rows.filter(r=>r[5]&&r[0]>=8).length}}
 const shr=(p,cur)=>.5+(p-.5)*(NB.k||.75)*(cur>=5?1:.73);
@@ -458,7 +460,7 @@ function nbPicks(target='#nbpk',statsOnly=false,noMenu=false){if(arguments.lengt
 async function nbTest(){const o=$('#nbmsg');const R=[];const t=async(n,f)=>{try{R.push('✔ '+n+': '+await f())}catch(e){R.push('✘ '+n+': '+e.message)}o.textContent=R.join(' · ')};
   let tid,pid;await t('Calendario ESPN',async()=>{const j=await nbj(NE+'scoreboard');tid=((j.events||[])[0]||{competitions:[{competitors:[{team:{id:13}}]}]}).competitions[0].competitors[0].team.id;return (j.events||[]).length+' partidos'});
   await t('Plantilla',async()=>{const j=await nbj(NE+'teams/'+(tid||13)+'/roster'),A=(j.athletes||[]).flatMap(x=>x.items||[x]);pid=A[0]&&A[0].id;return A.length+' jugadores'});
-  await t('Estadísticas por jugador',async()=>{const j=await nbj(NW+'athletes/'+pid+'/gamelog'),g=parseGL(j);if(!g.length)throw new Error('0 partidos; etiquetas: '+JSON.stringify((j.labels||j.names||[]).slice(0,8))+'; seasonTypes: '+(j.seasonTypes||[]).length);return g.length+' partidos leídos'});
+  await t('Estadísticas por jugador',async()=>{const j=await nbj(NW+'athletes/'+pid+'/gamelog'),g=parseGL(j);if(g.length&&(g.every(x=>x.r[2]==null)||g.every(x=>x.r[4]==null)))throw new Error('No se encontraron las columnas de rebotes o triples en el gamelog de ESPN');if(!g.length)throw new Error('0 partidos; etiquetas: '+JSON.stringify((j.labels||j.names||[]).slice(0,8))+'; seasonTypes: '+(j.seasonTypes||[]).length);return g.length+' partidos leídos'});
   await t('Ratings de equipos (ESPN standings)',async()=>{const v=await nbRatings(true);if(!v)throw new Error('sin datos de standings');return Object.keys(v.t).length+' equipos · promedio de liga '+v.L.toFixed(1)+' pts'});
   await t('Líneas ESPN (gratis)',async()=>{const j=await nbj(NE+'scoreboard');let n=0;for(const e of j.events||[]){const c=e.competitions[0],tm=x=>c.competitors.find(y=>y.homeAway===x).team;if(espnLn(c,{ab:tm('home').abbreviation},{ab:tm('away').abbreviation}))n++}return n+' partidos con línea'});
   if(NC.keys.trim())await t('The Odds API',async()=>{const j=await nbo('events',{});return j.length+' partidos con cuotas'+(NB.cred!=null?' · créditos restantes: '+NB.cred:'')});
