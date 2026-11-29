@@ -10,6 +10,8 @@ function perfRows(){
     ['Fútbol · goles totales',F.filter(x=>fam(x)==='Goles totales')],
     ['Fútbol · ambos marcan',F.filter(x=>fam(x)==='Ambos marcan')],
     ['NBA · jugador «Más»',N.filter(x=>x.st!=='Partido'&&side(x)==='Más')],
+    ['NBA · «Más» en partidos parejos (margen esperado < 6)',N.filter(x=>x.st!=='Partido'&&side(x)==='Más'&&x.meta&&x.meta.mar!=null&&x.meta.mar<6)],
+    ['NBA · «Más» en partidos desiguales (margen esperado ≥ 9)',N.filter(x=>x.st!=='Partido'&&side(x)==='Más'&&x.meta&&x.meta.mar!=null&&x.meta.mar>=9)],
     ['NBA · jugador «Menos»',N.filter(x=>x.st!=='Partido'&&side(x)==='Menos')],
     ['NBA · mercados de partido',N.filter(x=>x.st==='Partido')],
     ['Combinadas de fútbol',C.filter(c=>ckind(c)==='f')],

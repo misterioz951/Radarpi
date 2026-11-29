@@ -119,9 +119,9 @@ drawDd();
 
 // ajustes
 $('#c-theme').value=THEMES.includes(cfg.theme)?cfg.theme:'auto';$('#c-theme').onchange=()=>{cfg.theme=$('#c-theme').value;applyTheme(cfg.theme);SV('cfg',cfg)};
-$('#k-gq').value=cfg.gq;$('#k-gm').value=cfg.gk||'';$('#k-or').value=cfg.or||'';$('#k-br').value=cfg.br||'';$('#c-g').value=cfg.g;$('#c-b').value=cfg.b;$('#c-m').value=cfg.m;$('#c-qm').value=cfg.qm;$('#c-cq').value=cfg.cq||1.5;$('#c-cs').value=cfg.cs||'s';$('#c-af').value=cfg.af||'';$('#c-sm').value=cfg.sm;$('#c-hm').checked=cfg.hm;$('#c-afa').checked=!!cfg.afa;$('#c-kp').checked=!!cfg.kp;$('#c-fm').value=cfg.fm||'b';$('#c-afn').value=cfg.afn||8;$('#c-u').value=cfg.u;$('#c-r').value=cfg.r;$('#c-k').value=cfg.bk||'';$('#c-co').value=cfg.co;$('#c-ta').value=cfg.ta;$('#c-x').checked=cfg.ex;$('#c-au').checked=cfg.au;$('#c-aa').checked=cfg.aa;$('#c-iv').value=cfg.iv;$('#c-pn').checked=cfg.pn;$('#c-ok').value=cfg.ok;$('#c-ok2').value=cfg.ok2||'';$('#c-bm').value=cfg.bm;
+$('#k-gq').value=cfg.gq;$('#k-gm').value=cfg.gk||'';$('#k-or').value=cfg.or||'';$('#k-br').value=cfg.br||'';$('#c-g').value=cfg.g;$('#c-b').value=cfg.b;$('#c-m').value=cfg.m;$('#c-qm').value=cfg.qm;$('#c-cq').value=cfg.cq||1.5;$('#c-cs').value=cfg.cs||'s';$('#c-cv').value=String(cfg.cv==null?0.01:cfg.cv);$('#c-cg').value=String(cfg.cg===2?2:1);$('#c-af').value=cfg.af||'';$('#c-sm').value=cfg.sm;$('#c-hm').checked=cfg.hm;$('#c-afa').checked=!!cfg.afa;$('#c-kp').checked=!!cfg.kp;$('#c-fm').value=cfg.fm||'b';$('#c-afn').value=cfg.afn||8;$('#c-u').value=cfg.u;$('#c-r').value=cfg.r;$('#c-k').value=cfg.bk||'';$('#c-co').value=cfg.co;$('#c-ta').value=cfg.ta;$('#c-x').checked=cfg.ex;$('#c-au').checked=cfg.au;$('#c-aa').checked=cfg.aa;$('#c-iv').value=cfg.iv;$('#c-pn').checked=cfg.pn;$('#c-ok').value=cfg.ok;$('#c-ok2').value=cfg.ok2||'';$('#c-bm').value=cfg.bm;
 $('#save').onclick=()=>{cfg.theme=$('#c-theme').value;applyTheme(cfg.theme);cfg.gq=$('#k-gq').value.trim();cfg.gk=$('#k-gm').value.trim();cfg.or=$('#k-or').value.trim();cfg.br=$('#k-br').value.trim();
-  cfg.g=+$('#c-g').value||3;cfg.b=+$('#c-b').value||70;cfg.m=+$('#c-m').value||8;cfg.qm=+$('#c-qm').value||1.5;cfg.cq=Math.max(1.01,+$('#c-cq').value||1.5);cfg.cs=$('#c-cs').value==='b'?'b':'s';cfg.af=$('#c-af').value.trim();cfg.sm=+$('#c-sm').value||5;cfg.hm=$('#c-hm').checked;cfg.afa=$('#c-afa').checked;cfg.kp=$('#c-kp').checked;cfg.fm=$('#c-fm').value;cfg.afn=Math.max(1,+$('#c-afn').value||8);cfg.u=+$('#c-u').value||2;cfg.r=+$('#c-r').value||75;cfg.bk=+$('#c-k').value||0;cfg.co=+$('#c-co').value||5;cfg.ta=+$('#c-ta').value||5;cfg.ex=$('#c-x').checked;cfg.au=$('#c-au').checked;cfg.aa=$('#c-aa').checked;cfg.iv=Math.max(15,+$('#c-iv').value||60);cfg.pn=$('#c-pn').checked;cfg.ok=$('#c-ok').value.trim();cfg.ok2=($('#c-ok2')||{value:cfg.ok2||''}).value.trim();op.i=0;cfg.bm=$('#c-bm').value.trim();SV('cfg',cfg);$('#save').textContent='Guardado'};
+  cfg.g=+$('#c-g').value||3;cfg.b=+$('#c-b').value||70;cfg.m=+$('#c-m').value||8;cfg.qm=+$('#c-qm').value||1.5;cfg.cq=Math.max(1.01,+$('#c-cq').value||1.5);cfg.cs=$('#c-cs').value==='b'?'b':'s';cfg.cv=+$('#c-cv').value;cfg.cg=+$('#c-cg').value===2?2:1;cfg.af=$('#c-af').value.trim();cfg.sm=+$('#c-sm').value||5;cfg.hm=$('#c-hm').checked;cfg.afa=$('#c-afa').checked;cfg.kp=$('#c-kp').checked;cfg.fm=$('#c-fm').value;cfg.afn=Math.max(1,+$('#c-afn').value||8);cfg.u=+$('#c-u').value||2;cfg.r=+$('#c-r').value||75;cfg.bk=+$('#c-k').value||0;cfg.co=+$('#c-co').value||5;cfg.ta=+$('#c-ta').value||5;cfg.ex=$('#c-x').checked;cfg.au=$('#c-au').checked;cfg.aa=$('#c-aa').checked;cfg.iv=Math.max(15,+$('#c-iv').value||60);cfg.pn=$('#c-pn').checked;cfg.ok=$('#c-ok').value.trim();cfg.ok2=($('#c-ok2')||{value:cfg.ok2||''}).value.trim();op.i=0;cfg.bm=$('#c-bm').value.trim();SV('cfg',cfg);$('#save').textContent='Guardado'};
 
 // ESPN puede bloquear o fallar desde algunas redes/navegadores. Se intenta directo y luego dos proxies públicos solo para ESPN.
 async function fetchESPN(url,options){
@@ -942,10 +942,13 @@ async function showInfoRun(i){
 
 // ===== Combi: escaneo independiente de los picks normales =====
 const CMODES={s:{p:.64,pn:.58,e:.01,n:8,st:5},b:{p:.62,pn:.56,e:.01,n:8,st:5},w:{p:.58,pn:.54,e:0,n:6,st:4}};const CM=()=>CMODES[cfg.fm]||CMODES.b;
+// Ventaja mínima por línea de Combi (ajustable): +1% por defecto; 0% o −2% permiten líneas bajas y seguras que casi nunca traen ventaja (el retorno esperado baja).
+const EMIN=()=>(cfg.cv===0||cfg.cv)?+cfg.cv:CM().e,CG=()=>cfg.cg===2?2:1,EVF=n=>EMIN()>=.01?.015:Math.min(.015,EMIN()*n-.005);
+const pkOf=(r,n)=>{if(!r.nba)return 'x';const m=String(n).match(/^(.+?) (Más|Menos) [\d.]+ (PTS|REB|AST|3PM|PRA)/);return m?m[1]:'g'};
 function comboStake(r,n,p,q,e,ref){const C=CM();
   // El stake de Combi es propio: una cuota baja puede entrar si la probabilidad es alta,
   // la ventaja es positiva, hay suficiente historial y existe contraste de mercado.
-  if(!q||q<1.1||e<C.e||e>0.22||p<(r.nba?C.pn:C.p)||!ref||r.A.n<C.n||r.B.n<C.n)return 1;
+  if(!q||q<1.1||e<EMIN()||e>0.22||p<(r.nba?C.pn:C.p)||!ref||r.A.n<C.n||r.B.n<C.n)return 1;
   const delta=ref==null?99:Math.abs(p-ref);
   if(delta>0.10)return 1;
   let st=C.st;
@@ -966,26 +969,29 @@ function comboHtml(source){
       if(isHalfMarket(n)||!Number.isFinite(p0)||!r.q||!r.q[n])continue;const p=calP(r,n,p0);
       const q=+r.q[n],e=p*q-1,ref=(r.mod.f&&r.mod.f[n]!=null)?r.mod.f[n]:(r.mod.fc&&r.mod.fc[n]!=null?r.mod.fc[n]:null);
       const st=comboStake(r,n,p,q,e,ref);
-      if(st>=CM().st&&q>=1.1&&e>=CM().e&&e<=0.22&&p>=(r.nba?CM().pn:CM().p)){
+      if(st>=CM().st&&q>=1.1&&e>=EMIN()&&e<=0.22&&p>=(r.nba?CM().pn:CM().p)){
         // Preferencia «segura» (por defecto): pesa más la probabilidad y elige, entre las líneas de un jugador, la más probable con ventaja; «equilibrada» pesa más el valor.
         const sc=cfg.cs==='b'?(p*.55)+(Math.min(e,.15)*1.8)+(st*.015)-(ref==null?0.2:Math.abs(p-ref)):(p*1.3)+(Math.min(e,.15)*.8)+(st*.015)-(ref==null?0.2:Math.abs(p-ref));
-        legs.push({idx,r,b:{n,q,p,e,sc,ref},st,event:String(r.ev||`${r.h}-${r.w}-${r.ko||''}`)});
+        legs.push({idx,r,b:{n,q,p,e,sc,ref},st,event:String(r.ev||`${r.h}-${r.w}-${r.ko||''}`),pk:pkOf(r,n)});
       }
     }
   });
-  // Solo una línea por partido: la de mayor confianza, no el pick de la lista normal.
-  const byGame=new Map();
-  for(const l of legs){const old=byGame.get(l.event);if(!old||l.b.sc>old.b.sc)byGame.set(l.event,l)}
-  const pool=[...byGame.values()].sort((a,b)=>b.b.sc-a.b.sc).slice(0,20),combos=[],dg={n:0,q:0,lo:0};
+  // Por jugador se queda la mejor línea (principal o alternativa, «Más» o «Menos»). Por partido: 1 línea (fútbol y por defecto) o hasta 2 de jugadores distintos en NBA si lo activas.
+  const bestPk=new Map();
+  for(const l of legs){const k=l.event+'|'+l.pk,old=bestPk.get(k);if(!old||l.b.sc>old.b.sc)bestPk.set(k,l)}
+  const byEv=new Map();
+  [...bestPk.values()].sort((a,b)=>b.b.sc-a.b.sc).forEach(l=>{const arr=byEv.get(l.event)||[];if(arr.length<(l.r.nba?CG()*2:1))arr.push(l);byEv.set(l.event,arr)});
+  const pool=[...byEv.values()].flat().sort((a,b)=>b.b.sc-a.b.sc).slice(0,24),combos=[],dg={n:0,q:0,lo:0},byGame=new Map();
+  pool.forEach(l=>{if(!byGame.has(l.event))byGame.set(l.event,l)});
   function walk(from,chosen,q,p){
     if(chosen.length>=2){
-      const ev=p*q-1;dg.n++;if(q<target)dg.q++;else if(ev<0.015)dg.lo++;
+      const ev=p*q-1;dg.n++;if(q<target)dg.q++;else if(ev<EVF(chosen.length))dg.lo++;
       // El tope de valor (22%) ya se aplica a cada línea; el de la combinada es el producto de esos topes (antes se aplicaba 22% a la suma y descartaba las mejores).
-      if(q>=target&&ev>=0.015&&ev<=Math.pow(1.22,chosen.length)-1)combos.push({legs:chosen.slice(),q,p,e:ev,score:ev+chosen.reduce((n,x)=>n+x.b.sc,0)*0.08});
+      if(q>=target&&ev>=EVF(chosen.length)&&ev<=Math.pow(1.22,chosen.length)-1)combos.push({legs:chosen.slice(),q,p,e:ev,sg:new Set(chosen.map(x=>x.event)).size<chosen.length,score:ev+chosen.reduce((n,x)=>n+x.b.sc,0)*0.08});
     }
     if(chosen.length>=4)return;
     for(let i=from;i<pool.length;i++){
-      const x=pool[i];if(chosen.some(y=>y.event===x.event))continue;
+      const x=pool[i],same=chosen.filter(y=>y.event===x.event);if(same.length>=(x.r.nba?CG():1)||same.some(y=>y.pk===x.pk))continue;
       walk(i+1,[...chosen,x],q*x.b.q,p*x.b.p);
     }
   }
@@ -1017,7 +1023,7 @@ function comboHtml(source){
   const takenNote=takenSeen.size?`<p class="status">Se omitieron ${takenSeen.size} partido${takenSeen.size===1?'':'s'} que ya tienes en combinadas o líneas pendientes registradas, para no repetirlos. Si quieres volver a usarlos, borra o resuelve ese registro.</p>`:'';
   const bestHtml=best?`<div class="combo-best"><b>★ Combinada de mayor confianza estimada</b><p>${best.legs.map(l=>esc(l.r.h)+' vs '+esc(l.r.w)).join(' · ')} · ${best.legs.length} líneas</p><div class="combo-stats"><div><small>Probabilidad conjunta aprox.</small><b>${Math.round(best.p*100)}%</b></div><div><small>Cuota combinada</small><b>@${best.q.toFixed(2)}</b></div><div><small>Valor estimado</small><b>${best.e>=0?'+':''}${Math.round(best.e*100)}%</b></div></div><p><b>Stake combinado: ${best.stakeFinal}/9</b> · menor que el de cada línea porque combinar reduce la probabilidad conjunta.</p></div>`:'';
   const content=COMBI_CURRENT.length?COMBI_CURRENT.map((c,i)=>`<details class="combo-item"><summary class="combo-title"><span class="ci-tag">${best===c?'★ Mayor confianza':'Combinada '+(i+1)}</span><strong class="combo-odds">@${c.q.toFixed(2)}</strong><span class="ci-sub">${c.legs.length} líneas · ${Math.round(c.p*100)}% prob. · <b class="${c.e>0?'ok':'bad'}">valor ${c.e>=0?'+':''}${Math.round(c.e*100)}%</b> · stake ${c.stakeFinal}/9</span></summary><div class="combo-item-body">${c.legs.map((l,j)=>`<div class="cl ${famCls(l.b.n)}"><span class="cl-n">${j+1}</span><div><b>${esc(l.r.h)} <span>vs</span> ${esc(l.r.w)}</b><small>${esc(l.b.n)} · prob. ${Math.round(l.b.p*100)}%</small></div><span class="cl-q">@${l.b.q.toFixed(2)}</span></div>`).join('')}<div class="combo-register"><label>Cuota final en tu casa<input id="comboRealQ${i}" type="number" min="1.01" step="0.01" value="${c.q.toFixed(2)}"></label><button class="btn s" type="button" onclick="registerCombo(${i})">＋ Registrar</button></div></div></details>`).join(''):`<div class="combo-empty"><div class="combo-empty-icon">✦</div><b>No hay combinadas que pasen los filtros</b><p>Combi necesita al menos dos encuentros con líneas de stake 5 o superior, probabilidad alta, cuota real y valor positivo. Líneas que pasaron el filtro: ${legs.length} en ${byGame.size} partido(s) de ${(source||[]).length} revisados. Filtro actual «${({r:'fiable',s:'estricto',b:'equilibrado',w:'amplio'})[cfg.fm||'b']}» (Ajustes → Filtros de picks). Prueba el filtro «amplio», más ligas o «Hoy y mañana».</p></div>`;
-  return `<div class="combo-wrap"><div class="combo-hero"><div class="combo-eyebrow">BÚSQUEDA INDEPENDIENTE</div><h2>Combinadas RadarPi</h2><p>Ordenadas por probabilidad conjunta. Cada registro queda separado de los picks sencillos.</p><div class="combo-pills"><span>2–4 partidos</span><span>Sin repetir líneas</span><span>Stake por línea 5–9</span><span>Objetivo @${target.toFixed(2)}+</span></div></div>${takenNote}${altNote}${bestHtml}${few&&COMBI_CURRENT.length?'<p class="status">Solo hay '+COMBI_CURRENT.length+' combinada'+(COMBI_CURRENT.length===1?'':'s')+' sin repetir partidos. Para ver más, amplía las ligas o los días.</p>':''}<div class="combo-results-head"><b>${COMBI_CURRENT.length?`${COMBI_CURRENT.length} combinada${COMBI_CURRENT.length===1?'':'s'} candidata${COMBI_CURRENT.length===1?'':'s'}`:'Sin combinadas válidas'}</b><span>Máximo 6 resultados</span></div>${(!COMBI_CURRENT.length&&wait.length)?'':content}${waitHtml}<p class="combo-disclaimer">Probabilidades conjuntas aproximadas: los partidos no son del todo independientes. Una cuota alta no garantiza rentabilidad.</p></div>`;
+  return `<div class="combo-wrap"><div class="combo-hero"><div class="combo-eyebrow">BÚSQUEDA INDEPENDIENTE</div><h2>Combinadas RadarPi</h2><p>Ordenadas por probabilidad conjunta. Cada registro queda separado de los picks sencillos.</p><div class="combo-pills"><span>2–4 partidos</span><span>Sin repetir líneas</span><span>Stake por línea 5–9</span><span>Objetivo @${target.toFixed(2)}+</span></div></div>${takenNote}${altNote}${COMBI_CURRENT.some(c=>c.sg)?'<p class="status">Algunas combinadas incluyen 2 líneas del mismo partido: están relacionadas entre sí y la casa suele pagar menos que el producto de las cuotas. Confirma el pago real en tu casa antes de apostar.</p>':''}${bestHtml}${few&&COMBI_CURRENT.length?'<p class="status">Solo hay '+COMBI_CURRENT.length+' combinada'+(COMBI_CURRENT.length===1?'':'s')+' sin repetir partidos. Para ver más, amplía las ligas o los días.</p>':''}<div class="combo-results-head"><b>${COMBI_CURRENT.length?`${COMBI_CURRENT.length} combinada${COMBI_CURRENT.length===1?'':'s'} candidata${COMBI_CURRENT.length===1?'':'s'}`:'Sin combinadas válidas'}</b><span>Máximo 6 resultados</span></div>${(!COMBI_CURRENT.length&&wait.length)?'':content}${waitHtml}<p class="combo-disclaimer">Probabilidades conjuntas aproximadas: los partidos no son del todo independientes. Una cuota alta no garantiza rentabilidad.</p></div>`;
 }
 function comboFinalStake(c){
   // Stake combinado separado de los stakes de cada selección; escala conservadora 1–3/9.
