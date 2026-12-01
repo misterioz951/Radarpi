@@ -126,6 +126,13 @@ const shr=(p,cur)=>.5+(p-.5)*(NB.k||.75)*(cur>=5?1:.73);
 const pOver=(P,L)=>shr(1-nbCdf(Math.floor(L),P.m,P.v),P.cur);
 // Calibración con tu historial (210 picks): los «Más» prometían ~60% y acertaban ~45% en las dos mitades del periodo; los «Menos» estaban bien (−2 pts).
 // Por eso el «Más» se recorta 10 puntos. Se revisa con una copia nueva cuando haya más picks resueltos.
+// Peso del modelo en líneas alternativas (el resto es el mercado). Tu historial: «Más» alternativas de PTS 5/8 (62% vs 69% prometido), de REB 1/7 (14% vs 61%) → REB se apoya casi todo en el mercado.
+const nbAW=st=>({pts:.4,ast:.4,tp:.4,reb:.15})[st]??.3;
+function nbAnchorPA(o){   // media del modelo ajustada para coincidir con el mercado en la línea principal
+  if(!o||!o.real||!o.ov||!o.un||!o.ov.q||!o.un.q)return null;
+  const pf=(1/o.ov.q)/(1/o.ov.q+1/o.un.q),m0=o.P.m;let lo=m0*.4,hi=m0*2;
+  for(let i=0;i<30;i++){const mm=(lo+hi)/2;if(pOver({...o.P,m:mm,v:o.P.v*mm/m0},o.L)<pf)lo=mm;else hi=mm}
+  const mA=(lo+hi)/2;return{...o.P,m:mA,v:o.P.v*mA/m0}}
 const NB_OVER_CUT=0.10,invPhi=p=>{let a=-6,b=6;for(let i=0;i<40;i++){const m=(a+b)/2;if(Phi(m)<p)a=m;else b=m}return(a+b)/2},DENS6=Math.exp(-Math.pow(invPhi(.6),2)/2);
 // El sesgo del modelo pesa más cerca de la mediana: el recorte es de 10 pts con p≈60% y baja en líneas bajas (p alta), no es plano.
 const pMas=p=>{const z=invPhi(Math.min(.97,Math.max(.03,p)));return Math.max(.05,p-NB_OVER_CUT*Math.exp(-z*z/2)/DENS6)};
@@ -242,28 +249,29 @@ function nbAll(g){const C=[];
     [o.ov,o.un].forEach((x,i)=>C.push({k:'T'+o.key+x.name,kind:STX[st][0],n:p.n+' '+STX[st][0]+' '+x.name+' '+o.L,full:p.n+' '+STX[st][0]+' '+x.name+' '+o.L,p:x.pr,q:x.q,fair:pf[i],real:o.real,cur:o.P.cur,na:o.P.a.length,bs:o.P.bs,cx:o.P.cx,arr:o.P.a.slice(0,10),L:o.L,side:x.name,meta:{t:'pr',pid:p.id,stat:st,side:x.name,line:o.L}}))})));
   // Líneas alternativas con cuota real (opcional): permiten líneas conservadoras que sí existen en la casa
   if(NC.alt){const od=NB.od&&NB.od[g.id]&&NB.od[g.id].o;if(od){const AM={pts:'player_points_alternate',reb:'player_rebounds_alternate',ast:'player_assists_alternate',tp:'player_threes_alternate'};
-    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(AM).forEach(st=>{const pre=AM[st]+'|'+nz(p.n)+'|Over@',ks=Object.keys(od).filter(k=>k.startsWith(pre));if(!ks.length)return;const o=nbPropOpts(g,p,st);if(!o)return;
-      ks.forEach(k=>{const a=od[k],L=a.p;if(L==null||a.q==null)return;const u=od[AM[st]+'|'+nz(p.n)+'|Under@'+L],fair=u&&u.q?(1/a.q)/(1/a.q+1/u.q):null,tx=p.n+' '+STX[st][0]+' Más '+L+' (alt.)';
-        C.push({k:'TA'+g.id+p.id+st+L,kind:STX[st][0],n:tx,full:tx,p:pMas(pOver(o.P,L)),q:a.q,fair,real:true,cur:o.P.cur,na:o.P.a.length,bs:o.P.bs,cx:o.P.cx,arr:o.P.a.slice(0,10),L,side:'Más',meta:{t:'pr',pid:p.id,stat:st,side:'Más',line:L}})})})))}}
+    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(AM).forEach(st=>{const pre=AM[st]+'|'+nz(p.n)+'|Over@',ks=Object.keys(od).filter(k=>k.startsWith(pre));if(!ks.length)return;const o=nbPropOpts(g,p,st);if(!o)return;const PA=nbAnchorPA(o);if(!PA)return;
+      ks.forEach(k=>{const a=od[k],L=a.p;if(L==null||a.q==null||L===o.L)return;const rO=pOver(PA,L),tx=p.n+' '+STX[st][0]+' Más '+L+' (alt.)';
+        C.push({k:'TA'+g.id+p.id+st+L,kind:STX[st][0],n:tx,full:tx,p:nbAW(st)*pMas(pOver(o.P,L))+(1-nbAW(st))*rO,anch:true,q:a.q,fair:rO,real:true,cur:o.P.cur,na:o.P.a.length,bs:o.P.bs,cx:o.P.cx,arr:o.P.a.slice(0,10),L,side:'Más',meta:{t:'pr',pid:p.id,stat:st,side:'Más',line:L}})})})))}}
   return C}
 // Si un tipo de pick lleva 10+ resueltos y acierta 8+ puntos menos de lo que prometía, solo se propone con más exigencia
 // Se evalúa por tipo Y lado (los «Menos» de puntos iban bien y los «Más» muy mal: mezclarlos lo ocultaba).
 // 10+ resueltos y −8 pts: exige más. 25+ resueltos y −12 pts: NO se recomienda (se puede seguir registrando a mano para seguir midiendo).
-function nbGate(kind,side){
-  const sd=x=>(x.meta&&x.meta.side)||(/\bMás\b/.test(x.t||'')?'Más':/\bMenos\b/.test(x.t||'')?'Menos':'');
-  const D=NB.picks.filter(x=>(x.res==='w'||x.res==='l')&&x.st===kind&&(kind==='Partido'||!side||sd(x)===side));
-  if(D.length<10)return null;
-  const w=D.filter(x=>x.res==='w').length,pr=D.reduce((t,x)=>t+x.p,0)/D.length,hit=w/D.length;
-  if(D.length>=25&&hit<pr-.12)return{block:true,n:D.length,hit,pr,kind,side};
-  return hit<pr-.08?{p:.66,e:.04}:null}
+function nbGate(kind,side,alt){
+  const sd=x=>(x.meta&&x.meta.side)||(/\bMás\b/.test(x.t||'')?'Más':/\bMenos\b/.test(x.t||'')?'Menos':''),al=x=>/\(alt\.\)/.test(x.t||'');
+  const D=NB.picks.filter(x=>(x.res==='w'||x.res==='l')&&x.st===kind&&(kind==='Partido'||((!side||sd(x)===side)&&!!alt===al(x))));
+  const n=D.length;if(n<6)return null;
+  const w=D.filter(x=>x.res==='w').length,pr=D.reduce((t,x)=>t+x.p,0)/n,hit=w/n,def=pr-hit;
+  // Bloqueo: 6+ resueltos y −30 pts, 15+ y −15 pts, o 25+ y −12 pts. Más exigente: 10+ y −8 pts. Se separan las líneas alternativas de las principales.
+  if((def>=.30)||(n>=15&&def>=.15)||(n>=25&&def>=.12))return{block:true,n,hit,pr,kind,side,alt:!!alt};
+  return n>=10&&def>=.08?{p:.66,e:.04}:null}
 function nbCands(g){const out=[],veto=[];
   for(const c of nbAll(g)){
     if(!c.real||c.q==null||c.q<1.01)continue;
-    if(c.fair!=null&&c.p-c.fair>.12){veto.push({n:c.n,p:c.p,ref:c.fair});continue}
-    const F=FM(),pr=c.fair!=null?.5*c.p+.5*c.fair:c.p,e=pr*c.q-1,pmin={r:.56,s:.56,b:.54,w:.5}[cfg.fm||'r']||.56;
-    const GT=nbGate(c.kind,c.side);if(GT&&GT.block&&!NC.ng)continue;
+    if(!c.anch&&c.fair!=null&&c.p-c.fair>.12){veto.push({n:c.n,p:c.p,ref:c.fair});continue}
+    const F=FM(),pr=c.anch?c.p:(c.fair!=null?.5*c.p+.5*c.fair:c.p),e=pr*c.q-1,pmin={r:.56,s:.56,b:.54,w:.5}[cfg.fm||'r']||.56;
+    const GT=nbGate(c.kind,c.side,/\(alt\.\)/.test(c.n||''));if(GT&&GT.block&&!NC.ng)continue;
     if(c.q<Math.max(F.qa,1.2)||c.q>Math.min(F.qb,2.6)||pr<pmin||e<Math.max(F.ea,.01)||e>.25||(GT&&(pr<GT.p||e<GT.e)))continue;
-    const sc=pr*.6+Math.min(e,.12)*1.5+(c.kind==='Partido'?.01:0)-(c.cur!=null&&c.cur<5?.03:0)-(c.fair==null?.02:0);
+    const sc=pr*.6+Math.min(e,.12)*1.5+(c.kind==='Partido'?.01:0)-(c.cur!=null&&c.cur<5?.03:0)-(c.fair==null&&!c.anch?.02:0);
     out.push(Object.assign({},c,{p:pr,pm:c.p,e,sc}))}
   return{out:out.sort((a,b)=>b.sc-a.sc),veto}}
 // Sin cuota real: solo mercados de partido (con línea de ESPN o moneyline) y con tope de stake bajo.
@@ -378,6 +386,9 @@ function nbHealthHtml(){
   if(NB.cred!=null)add(NB.cred<20?2:NB.cred<60?1:0,`Créditos restantes de The Odds API: ${NB.cred}.`);
   const ig=NB.g.filter(g=>(g.h.out||[]).length||(g.a.out||[]).length).length;add(ig?0:1,ig?`Bajas reportadas en ${ig} de ${NB.g.length} partidos.`:'Ningún partido trae bajas reportadas (puede estar incompleto).');
   if(NC.alt){const na=NB.g.reduce((t,g)=>t+Object.keys((NB.od&&NB.od[g.id]&&NB.od[g.id].o)||{}).filter(k=>/alternate/.test(k)).length,0);add(na?0:1,na?`Líneas alternativas recibidas: ${na}.`:'«Incluir líneas alternativas» está activo pero no llegó ninguna (¿sin créditos o mercado no disponible?).')}
+  const bl=[];['PTS','REB','AST','3PM','PRA'].forEach(k=>['Más','Menos'].forEach(sd=>[false,true].forEach(al=>{const gt=nbGate(k,sd,al);if(gt&&gt.block)bl.push(`${k} «${sd}»${al?' alternativas':''} (${Math.round(gt.hit*100)}% vs ${Math.round(gt.pr*100)}% prometido, ${gt.n} picks)`)})));
+  const gp=nbGate('Partido','');if(gp&&gp.block)bl.push(`mercados de partido (${Math.round(gp.hit*100)}% vs ${Math.round(gp.pr*100)}%, ${gp.n} picks)`);
+  if(bl.length)add(1,'Sin recomendar por tu historial: '+bl.join(' · ')+(NC.ng?' (tienes activado «mostrar igual»)':'')+'.');
   const w=Math.max(...items.map(x=>x[0]));
   return `<details class="card nbh" ${w>=2?'open':''}><summary><b>Salud de datos</b> <span class="ch ${w>=2?'bad':w?'am':'ok'}">${w>=2?'revisar':w?'atención':'todo bien'}</span></summary>${items.map(([l,t])=>`<p class="nbh-i"><span>${['✓','⚠','✗'][l]}</span>${esc(t)}</p>`).join('')}</details>`}
 function nbDraw(){nbK();const box=$('#nbres');if(!NB.g.length){box.innerHTML='';return}NB.reg={};setTimeout(()=>{try{window.alertNBA&&alertNBA()}catch{}},0);
@@ -529,13 +540,11 @@ window.nbCombiSource=async say=>{if(!NC.keys.trim())throw new Error('necesita ll
       [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(AM).forEach(st=>{
         const pre=AM[st]+'|'+nz(p.n)+'|',ks=Object.keys(od).filter(k=>k.startsWith(pre+'Over@')||k.startsWith(pre+'Under@'));if(!ks.length)return;
         const o=nbPropOpts(g,p,st);if(!o||!o.real||!o.ov.q||!o.un.q)return;
-        const pf=(1/o.ov.q)/(1/o.ov.q+1/o.un.q),m0=o.P.m;let lo=m0*.4,hi=m0*2;
-        for(let i=0;i<30;i++){const mm=(lo+hi)/2;if(pOver({...o.P,m:mm,v:o.P.v*mm/m0},o.L)<pf)lo=mm;else hi=mm}
-        const mA=(lo+hi)/2,PA={...o.P,m:mA,v:o.P.v*mA/m0},lines=new Set(ks.map(k=>od[k].p));
+        const PA=nbAnchorPA(o);if(!PA)return;const lines=new Set(ks.map(k=>od[k].p)),gM=NC.ng?null:nbGate(STX[st][0],'Más',true),gm=NC.ng?null:nbGate(STX[st][0],'Menos',true);
         lines.forEach(L=>{if(L==null||L===o.L)return;
           const ov=od[pre+'Over@'+L],un=od[pre+'Under@'+L],rO=pOver(PA,L);
-          if(ov&&ov.q){put(p.n+' Más '+L+' '+STX[st][0]+' (alt.)',.5*pMas(pOver(o.P,L))+.5*rO,ov.q,rO);NB.altN++}
-          if(un&&un.q){put(p.n+' Menos '+L+' '+STX[st][0]+' (alt.)',.5*(1-pOver(o.P,L))+.5*(1-rO),un.q,1-rO);NB.altN++}})})))}}
+          if(ov&&ov.q&&!(gM&&gM.block)){put(p.n+' Más '+L+' '+STX[st][0]+' (alt.)',nbAW(st)*pMas(pOver(o.P,L))+(1-nbAW(st))*rO,ov.q,rO);NB.altN++}
+          if(un&&un.q&&!(gm&&gm.block)){put(p.n+' Menos '+L+' '+STX[st][0]+' (alt.)',nbAW(st)*(1-pOver(o.P,L))+(1-nbAW(st))*(1-rO),un.q,1-rO);NB.altN++}})})))}}
     return{nba:true,ev:g.id,slug:'nba',liga:'NBA',h:g.h.ab,w:g.a.ab,m:g.a.ab+' @ '+g.h.ab,hora:new Date(g.date).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}),ko:g.date,hid:g.h.id,wid:g.a.id,casa:'The Odds API (EE. UU.)',p:[],A:{n:12},B:{n:12},mod:{m,fc},q}})};
 // El escaneo de NBA que hace Combi es silencioso: guarda los datos pero no pinta nada en la pestaña NBA
 const _nbCS=window.nbCombiSource;
