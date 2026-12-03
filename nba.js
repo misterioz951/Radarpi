@@ -186,9 +186,13 @@ function nbCtx(g,tm,s){const mine=tm===g.h.ab?g.h:g.a,opp=tm===g.h.ab?g.a:g.h,L=
   if(L&&opp.r&&mine.r){def=1+(Math.max(.9,Math.min(1.1,opp.r.pa/L))-1)*.7;pace=Math.pow(Math.max(.96,Math.min(1.04,(opp.r.pf+opp.r.pa+mine.r.pf+mine.r.pa)/(4*L))),.5)}
   const d=Math.pow(def,({pts:1,pra:.7,ast:.5,tp:.5,reb:.2})[s]??.5);
   return{f:d*pace*restF(r),def:d,pace,rest:restF(r),r}}
+// Riesgo de partido desigual: con márgenes grandes los titulares se sientan en el 4.º cuarto (los de rotación corta no). Ajuste suave: hasta −6% a quien juega 28+ min
+// (la mitad entre 24 y 28), desde un margen esperado de 6 puntos (promedio del modelo y la línea de mercado si existe). Se mide con el margen guardado en cada pick.
+function nbBlow(g,p){const m=gameModel(g);if(!m)return 1;const sp=g.ln&&g.ln.sp!=null&&!isNaN(+g.ln.sp)?Math.abs(+g.ln.sp):null,M=sp!=null?(Math.abs(m.mar)+sp)/2:Math.abs(m.mar),mn=p.mn||0,w=mn>=28?1:mn>=24?.5:0;return 1-w*Math.min(.06,.008*Math.max(0,M-6))}
 const nbCtxNote=c=>{const x=c&&c.cx;if(!x)return '';const p=[],pc=v=>(v>1?'+':'')+Math.round((v-1)*100)+'%';
   if(Math.abs(x.def-1)>.008)p.push('defensa rival '+(x.def>1?'permisiva':'sólida')+' ('+pc(x.def)+')');
   if(Math.abs(x.pace-1)>.008)p.push('ritmo del partido '+pc(x.pace));
+  if(x.bo!=null&&x.bo<.995)p.push('riesgo de partido desigual '+pc(x.bo));
   if(x.r&&x.r.b2b)p.push('back-to-back (−3%)');else if(x.r&&x.r.n4>=2)p.push('3.er juego en 4 noches (−1.5%)');else if(x.rest>1)p.push('equipo descansado (+1%)');
   return p.length?'<div class="mr-s" style="margin-top:6px">Contexto: '+p.join(' · ')+'</div>':''};
 function gameModel(g){if(!g.h.f||!g.a.f)return null;
@@ -235,7 +239,7 @@ async function nbScan(hunt){const msg=$('#nbmsg'),bs=[$('#nbgo'),$('#nbhunt')].f
 
 // ---- Dibujo ----
 const f1=x=>x.toFixed(1);
-function nbPropOpts(g,p,s){const P=proj(p.g,s);if(!P)return null;const bs=(p.tm===g.h.ab?g.h:g.a).boost||1;const cx=nbCtx(g,p.tm,s);P.m*=bs*cx.f;P.v*=bs*cx.f;P.bs=bs;P.cx=cx;const od=NB.od&&NB.od[g.id]&&NB.od[g.id].o,mk={pts:'player_points',reb:'player_rebounds',ast:'player_assists',tp:'player_threes',pra:'player_points_rebounds_assists'}[s],ov=od&&od[mk+'|'+nz(p.n)+'|Over'],un=od&&od[mk+'|'+nz(p.n)+'|Under'],key=g.id+p.id+s;
+function nbPropOpts(g,p,s){const P=proj(p.g,s);if(!P)return null;const bs=(p.tm===g.h.ab?g.h:g.a).boost||1;const cx=nbCtx(g,p.tm,s);cx.bo=nbBlow(g,p);P.m*=bs*cx.f*cx.bo;P.v*=bs*cx.f*cx.bo;P.bs=bs;P.cx=cx;const od=NB.od&&NB.od[g.id]&&NB.od[g.id].o,mk={pts:'player_points',reb:'player_rebounds',ast:'player_assists',tp:'player_threes',pra:'player_points_rebounds_assists'}[s],ov=od&&od[mk+'|'+nz(p.n)+'|Over'],un=od&&od[mk+'|'+nz(p.n)+'|Under'],key=g.id+p.id+s;
   const L=NB.ln[key]!=null?NB.ln[key]:(ov?ov.p:Math.floor(P.med)+.5),po=pOver(P,L),side=(o,pr,name)=>{const q=o&&o.p===L?o.q:null;return{name,pr,q,e:q?pr*q-1:null}};
   return{P,L,key,ov:side(ov,pMas(po),'Más'),un:side(un,1-po,'Menos'),real:!!ov}}
 function propBlk(g,p,s){const o=nbPropOpts(g,p,s);if(!o)return '<p class="status">Pocos partidos para proyectar.</p>';const {P,L,key}=o,a=[...P.a].slice(0,10).reverse(),mx=Math.max(L*1.5,...a,1);
@@ -531,14 +535,16 @@ async function nbAI(id){const g=NB.g.find(x=>x.id==id),box=$('#nbai'+id);box.hid
     box.innerHTML='<details open class="afd"><summary><b>✦ Veredicto IA</b><small>Tocar para recoger</small></summary>'+blk(A,'A',A&&A.kind==='Partido'?'PICK DE PARTIDO':'PICK')+blk(B,'B','PICK DE JUGADOR')+ls(j.riesgos,'Riesgos')+ls(j.verificar,'Verifica antes de apostar')+'<p class="mr-s">Es una validación sobre los datos del modelo, no una garantía.</p></details>'
   }catch(e){box.innerHTML='<p class="bad">Error de IA: '+esc(e.message)+'</p>'}}
 window.nbCombiSource=async say=>{if(!NC.keys.trim())throw new Error('necesita llave de The Odds API (Ajustes → Fuentes y ajustes de NBA)');if(!NB.g.length||!NB.od){say&&say('NBA: escaneando…');await nbScan()}if(!NB.od)throw new Error('sin cuotas reales de NBA');
+  // Líneas ya registradas como pick individual de NBA y pendientes: Combi no las vuelve a ofrecer (si se pierde la línea, se perderían dos apuestas por lo mismo y la muestra contaría doble).
+  NB.dupSet=new Set();const dup=(g,p,st)=>{if(NC.dup)return false;const hit=NB.picks.some(k=>!k.res&&String(k.gid)===String(g.id)&&k.meta&&k.meta.pid===p.id&&k.meta.stat===st);if(hit)NB.dupSet.add(g.id+'|'+p.id+'|'+st);return hit};
   NB.altN=0;return NB.g.map(g=>{const m=[],q={},fc={},put=(n,p,qq,fair)=>{if(!qq)return;m.push([n,p]);q[n]=qq;if(fair)fc[n]=fair};
     const gtP=nbGate('Partido','');if(NC.ng||!(gtP&&gtP.block))gameCands(g).forEach(c=>put(g.a.ab+'@'+g.h.ab+': '+c.n,c.p,c.q,c.fair));
-    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(STX).forEach(st=>{const o=nbPropOpts(g,p,st);if(!o||!o.real)return;const a=o.ov.q,b=o.un.q,pf=a&&b?[(1/a)/(1/a+1/b),(1/b)/(1/a+1/b)]:[null,null];[o.ov,o.un].forEach((x,i)=>{const gt=nbGate(STX[st][0],x.name);if(!NC.ng&&gt&&gt.block)return;put(p.n+' '+x.name+' '+o.L+' '+STX[st][0],pf[i]==null?x.pr:.5*x.pr+.5*pf[i],x.q,pf[i])})})));
+    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(STX).forEach(st=>{if(dup(g,p,st))return;const o=nbPropOpts(g,p,st);if(!o||!o.real)return;const a=o.ov.q,b=o.un.q,pf=a&&b?[(1/a)/(1/a+1/b),(1/b)/(1/a+1/b)]:[null,null];[o.ov,o.un].forEach((x,i)=>{const gt=nbGate(STX[st][0],x.name);if(!NC.ng&&gt&&gt.block)return;put(p.n+' '+x.name+' '+o.L+' '+STX[st][0],pf[i]==null?x.pr:.5*x.pr+.5*pf[i],x.q,pf[i])})})));
     // Líneas alternativas (si «Incluir líneas alternativas» está activo): Combi puede elegir una línea más baja de «Más» o más alta de «Menos»,
     // con cuota menor pero más probable. La referencia de mercado se calcula ajustando la media del modelo para que coincida con el mercado en la línea principal.
     if(NC.alt){const od=NB.od&&NB.od[g.id]&&NB.od[g.id].o;if(od){const AM={pts:'player_points_alternate',reb:'player_rebounds_alternate',ast:'player_assists_alternate',tp:'player_threes_alternate'};
       [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(AM).forEach(st=>{
-        const pre=AM[st]+'|'+nz(p.n)+'|',ks=Object.keys(od).filter(k=>k.startsWith(pre+'Over@')||k.startsWith(pre+'Under@'));if(!ks.length)return;
+        if(dup(g,p,st))return;const pre=AM[st]+'|'+nz(p.n)+'|',ks=Object.keys(od).filter(k=>k.startsWith(pre+'Over@')||k.startsWith(pre+'Under@'));if(!ks.length)return;
         const o=nbPropOpts(g,p,st);if(!o||!o.real||!o.ov.q||!o.un.q)return;
         const PA=nbAnchorPA(o);if(!PA)return;const lines=new Set(ks.map(k=>od[k].p)),gM=NC.ng?null:nbGate(STX[st][0],'Más',true),gm=NC.ng?null:nbGate(STX[st][0],'Menos',true);
         lines.forEach(L=>{if(L==null||L===o.L)return;
@@ -560,7 +566,7 @@ function nbInit(){$('#nba-root').innerHTML=`<div class="combo-page-head"><div cl
 function nbInitGeneralSettings(){
   const fields={ 'nba-keys-general': 'keys', 'nba-sgo-general':'sgo', 'nba-apisports-general':'apisports', 'nba-bdl-general':'bdl', 'nba-games-general':'games', 'nba-per-general':'per' };
   Object.entries(fields).forEach(([id,key])=>{const e=document.getElementById(id);if(!e)return;e.value=NC[key]??'';e.addEventListener('change',()=>{if(key==='games')NC[key]=Math.max(1,Math.min(10,+e.value||3));else if(key==='per')NC[key]=Math.max(3,Math.min(12,+e.value||8));else NC[key]=e.value;nbSet();});});
-  [['nba-alt-general','alt'],['nba-lp-general','lp'],['nba-ng-general','ng']].forEach(([id,k])=>{const e=document.getElementById(id);if(!e)return;e.checked=!!NC[k];e.addEventListener('change',()=>{NC[k]=e.checked;nbSet();if(k==='lp'||k==='ng')nbDraw()})});
+  [['nba-alt-general','alt'],['nba-lp-general','lp'],['nba-ng-general','ng'],['nba-dup-general','dup']].forEach(([id,k])=>{const e=document.getElementById(id);if(!e)return;e.checked=!!NC[k];e.addEventListener('change',()=>{NC[k]=e.checked;nbSet();if(k==='lp'||k==='ng')nbDraw()})});
   const save=document.getElementById('nba-settings-save');if(save)save.onclick=()=>{nbSet();const status=document.getElementById('nba-settings-status');if(status)status.textContent='Ajustes NBA guardados en este navegador.';};
 }
 function nbSet(){SV('nbcfg',NC);document.querySelectorAll('#nbday button').forEach((b,i)=>b.classList.toggle('on',i===NC.day))}
