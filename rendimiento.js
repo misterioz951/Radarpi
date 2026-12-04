@@ -26,16 +26,21 @@ function perfRows(){
 function perfStat(rows){
   const D=rows.filter(x=>(x.res==='w'||x.res==='l')&&x.p!=null);const n=D.length;if(!n)return{n:0,pend:rows.filter(x=>!x.res).length};
   const w=D.filter(x=>x.res==='w').length,pm=D.reduce((t,x)=>t+x.p,0)/n,q=D.filter(x=>x.q>1),roi=q.length?q.reduce((t,x)=>t+(x.res==='w'?x.q-1:-1),0)/q.length:null;
-  return{n,w,hit:w/n,pm,roi,pend:rows.filter(x=>!x.res).length};
+  const hit=w/n,moe=1.96*Math.sqrt(Math.max(hit*(1-hit),.0001)/n),z=(hit-pm)/Math.sqrt(Math.max(pm*(1-pm),.0001)/n),brier=D.reduce((t,x)=>t+Math.pow((x.res==='w'?1:0)-x.p,2),0)/n;
+  return{n,w,hit,pm,roi,moe,z,brier,pend:rows.filter(x=>!x.res).length};
 }
 function perfDraw(){
   const el=document.getElementById('perfRoot');if(!el)return;
   const rows=perfRows().map(([t,r])=>({t,s:perfStat(r)})).filter(x=>x.s.n||x.s.pend);
   if(!rows.length){el.innerHTML='';return}
-  const chip=s=>s.n<20?'<span class="ch am">pocos datos</span>':s.hit<s.pm-.08?'<span class="ch bad">optimista</span>':(s.roi!=null&&s.roi>0)?'<span class="ch ok">va bien</span>':'<span class="ch am">regular</span>';
+  const chip=s=>s.n<20?'<span class="ch am">pocos datos</span>':s.z<-2?'<span class="ch bad">optimista</span>':(s.roi!=null&&s.roi>0)?'<span class="ch ok">va bien</span>':'<span class="ch am">regular</span>';
   el.innerHTML='<div class="card perf"><h2>Rendimiento general</h2><p class="status">Acierto real contra lo que prometía el modelo, y retorno por unidad con cuotas registradas. Con menos de 20 resueltos puede ser suerte.</p>'
-   +rows.map(({t,s})=>s.n?`<div class="pf-r"><div><b>${t}</b><small>${s.w}/${s.n} acertados (${Math.round(s.hit*100)}%) · prometía ${Math.round(s.pm*100)}%${s.pend?' · '+s.pend+' pendientes':''}</small></div><div class="pf-v"><b class="${s.roi==null?'':s.roi>=0?'ok':'bad'}">${s.roi==null?'–':(s.roi>=0?'+':'')+Math.round(s.roi*100)+'%'}</b>${chip(s)}</div></div>`
-     :`<div class="pf-r"><div><b>${t}</b><small>${s.pend} pendientes, sin resultados todavía</small></div></div>`).join('')+(()=>{const N=LS('nbapicks',[])||[];return N.some(x=>['REB','PRA','3PM'].includes(x.st))?'<p class="status">Nota: los picks de NBA de rebotes, PRA y triples guardados antes de la v24 se calcularon con rebotes y triples en 0 (error de lectura de ESPN). Sus resultados no son fiables; los de puntos y asistencias no se vieron afectados.</p>':''})()+'</div>';
+   +rows.map(({t,s})=>s.n?`<div class="pf-r"><div><b>${t}</b><small>${s.w}/${s.n} acertados (${Math.round(s.hit*100)}% ±${Math.round(s.moe*100)}) · prometía ${Math.round(s.pm*100)}% · Brier ${s.brier.toFixed(2)}${s.pend?' · '+s.pend+' pendientes':''}</small></div><div class="pf-v"><b class="${s.roi==null?'':s.roi>=0?'ok':'bad'}">${s.roi==null?'–':(s.roi>=0?'+':'')+Math.round(s.roi*100)+'%'}</b>${chip(s)}</div></div>`
+     :`<div class="pf-r"><div><b>${t}</b><small>${s.pend} pendientes, sin resultados todavía</small></div></div>`).join('')+(()=>{const clv=(arr)=>{const d=arr.filter(k=>k.q>1&&k.qc>1);if(!d.length)return null;const v=d.map(k=>1/k.qc-1/k.q);return{n:d.length,avg:v.reduce((a,b)=>a+b,0)/d.length,pos:v.filter(x=>x>0.0005).length}};
+  const a=clv((LS('picks',[])||[]).filter(k=>!k.experimental)),b=clv(LS('nbapicks',[])||[]);
+  const f=(t,c)=>c?`${t}: ${c.avg>=0?'+':''}${(c.avg*100).toFixed(1)} pts de probabilidad implícita (n=${c.n}, ${c.pos} con mejor precio que la última cuota vista)`:`${t}: aún sin datos`;
+  return `<p class="status"><b>CLV aproximado</b> (tu cuota contra la última cuota vista antes del partido; positivo = conseguiste mejor precio). ${f('Fútbol',a)} · ${f('NBA',b)}. Con menos de 100 picks no concluyas nada.</p>`})()
+  +(()=>{const N=LS('nbapicks',[])||[];return N.some(x=>['REB','PRA','3PM'].includes(x.st))?'<p class="status">Nota: los picks de NBA de rebotes, PRA y triples guardados antes de la v24 se calcularon con rebotes y triples en 0 (error de lectura de ESPN). Sus resultados no son fiables; los de puntos y asistencias no se vieron afectados.</p>':''})()+'</div>';
 }
 (function(){
   perfDraw();

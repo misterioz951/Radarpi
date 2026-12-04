@@ -388,6 +388,9 @@ function nbHealthHtml(){
   }
   const og=NB.g.filter(g=>NB.od&&NB.od[g.id]&&Object.keys(NB.od[g.id].o||{}).length).length;add(og===NB.g.length?0:og?1:2,`Cuotas de jugadores en ${og} de ${NB.g.length} partidos.`);
   if(NB.cred!=null)add(NB.cred<20?2:NB.cred<60?1:0,`Créditos restantes de The Odds API: ${NB.cred}.`);
+  let unm=0;const exs=[];NB.g.forEach(g=>{const od=NB.od&&NB.od[g.id]&&NB.od[g.id].o;if(!od)return;const ros=new Set([g.h,g.a].flatMap(t=>(t.pl||[]).map(p=>nz(p.n)))),seen=new Set();
+    Object.keys(od).forEach(k=>{const m=k.split('|');if(m.length<3||!/^player_/.test(m[0])||seen.has(m[1]))return;seen.add(m[1]);if(!ros.has(m[1])){unm++;if(exs.length<3)exs.push(m[1])}})});
+  add(unm?1:0,unm?`${unm} jugador${unm===1?'':'es'} con cuota no se emparejó con la plantilla (la unión es por nombre): ${exs.join(', ')}${unm>3?'…':''}. Esas líneas no se usan.`:'Todos los jugadores con cuota se emparejaron con la plantilla.');
   const ig=NB.g.filter(g=>(g.h.out||[]).length||(g.a.out||[]).length).length;add(ig?0:1,ig?`Bajas reportadas en ${ig} de ${NB.g.length} partidos.`:'Ningún partido trae bajas reportadas (puede estar incompleto).');
   if(NC.alt){const na=NB.g.reduce((t,g)=>t+Object.keys((NB.od&&NB.od[g.id]&&NB.od[g.id].o)||{}).filter(k=>/alternate/.test(k)).length,0);add(na?0:1,na?`Líneas alternativas recibidas: ${na}.`:'«Incluir líneas alternativas» está activo pero no llegó ninguna (¿sin créditos o mercado no disponible?).')}
   const bl=[];['PTS','REB','AST','3PM','PRA'].forEach(k=>['Más','Menos'].forEach(sd=>[false,true].forEach(al=>{const gt=nbGate(k,sd,al);if(gt&&gt.block)bl.push(`${k} «${sd}»${al?' alternativas':''} (${Math.round(gt.hit*100)}% vs ${Math.round(gt.pr*100)}% prometido, ${gt.n} picks)`)})));
@@ -395,7 +398,7 @@ function nbHealthHtml(){
   if(bl.length)add(1,'Sin recomendar por tu historial: '+bl.join(' · ')+(NC.ng?' (tienes activado «mostrar igual»)':'')+'.');
   const w=Math.max(...items.map(x=>x[0]));
   return `<details class="card nbh" ${w>=2?'open':''}><summary><b>Salud de datos</b> <span class="ch ${w>=2?'bad':w?'am':'ok'}">${w>=2?'revisar':w?'atención':'todo bien'}</span></summary>${items.map(([l,t])=>`<p class="nbh-i"><span>${['✓','⚠','✗'][l]}</span>${esc(t)}</p>`).join('')}</details>`}
-function nbDraw(){nbK();const box=$('#nbres');if(!NB.g.length){box.innerHTML='';return}NB.reg={};setTimeout(()=>{try{window.alertNBA&&alertNBA()}catch{}},0);
+function nbDraw(){nbK();const box=$('#nbres');if(!NB.g.length){box.innerHTML='';return}NB.reg={};setTimeout(()=>{try{window.alertNBA&&alertNBA()}catch{}try{nbClv()}catch{}},0);
   let head='';
   if(NB.hunt){
     const real=NB.g.map(g=>({g,c:nbCands(g).out[0]})).filter(x=>x.c).sort((a,b)=>b.c.sc-a.c.sc).slice(0,3);
@@ -403,10 +406,17 @@ function nbDraw(){nbK();const box=$('#nbres');if(!NB.g.length){box.innerHTML='';
     const L=real.length?real:lean,isLean=!real.length;
     head=`<div class="card"><h2>Mejor pick NBA</h2><small>${L.length?(isLean?'Ningún mercado tiene cuota real con valor (o falta la llave de cuotas). Estas son las lecturas más fuertes del modelo, sin cuota verificada.':'Los '+L.length+' picks con mejor puntaje de '+NB.g.length+' partidos revisados. Cuota real, valor estimado entre 2% y 22% y sin contradecir al mercado.'):'De '+NB.g.length+' partidos revisados, ninguno tiene un pick que pase los filtros. Es normal: casi nunca hay.'}</small>${L.map(x=>`<div class="mt" style="margin-top:12px"><b>${esc(x.g.a.n)}</b><em>@</em><b>${esc(x.g.h.n)}</b></div>${nbTicket(x.g,x.c,isLean)}`).join('')}</div>`}
   box.innerHTML=nbHealthHtml()+head+NB.g.map(nbCard).join('');nbPicks()}
+const nbKey=x=>x.meta?x.gid+JSON.stringify({...x.meta,mar:undefined,spr:undefined}):x.t+'|'+x.d;
+// CLV de NBA: cada vez que vuelves a escanear antes del partido, la cuota actual de tus picks pendientes queda como «última cuota vista» (qc).
+// Si tu cuota fue mayor que esa, conseguiste mejor precio que el mercado después. Solo cuenta si pasaron 20+ min desde que lo registraste.
+function nbClv(){const now=Date.now();let ch=0;
+  Object.values(NB.reg||{}).forEach(r=>{if(!r.meta||!(r.q>1))return;const key=nbKey({meta:r.meta,gid:r.gid}),k=NB.picks.find(x=>!x.res&&x.q>1&&x.meta&&nbKey(x)===key);if(!k)return;
+    const ko=Date.parse(k.ko);if(!ko||now>=ko||(k.ts&&now-k.ts<20*6e4))return;if(r.q!==k.qc){k.qc=r.q;k.qct=now;ch++}});
+  if(ch)SV('nbapicks',NB.picks)}
 function nbLog(k){const r=NB.reg[k];if(!r)return;
   // Se guarda el margen esperado del partido (modelo y línea de mercado) para medir después si los «Más» fallan más en partidos desiguales (titulares que descansan).
   const gx=(NB.g||[]).find(x=>String(x.id)===String(r.gid)),gm=gx&&gameModel(gx),mx={};if(gm)mx.mar=+Math.abs(gm.mar).toFixed(1);if(gx&&gx.ln&&gx.ln.sp!=null&&!isNaN(+gx.ln.sp))mx.spr=Math.abs(+gx.ln.sp);
-  const kf=x=>x.meta?x.gid+JSON.stringify({...x.meta,mar:undefined,spr:undefined}):x.t+'|'+x.d;if(NB.picks.some(x=>kf(x)===kf({meta:r.meta,gid:r.gid||null,t:r.t,d:today()}))){toast('Ese pick ya está registrado');return}NB.picks.unshift({id:Date.now(),t:r.t,p:+r.p.toFixed(3),q:r.q,st:r.st||'',sk:r.sk||null,gid:r.gid||null,ko:r.ko||null,meta:r.meta?{...r.meta,...mx}:null,res:null,d:today()});SV('nbapicks',NB.picks);nbPicks();toast('Pick NBA registrado')}
+  const kf=nbKey;if(NB.picks.some(x=>kf(x)===kf({meta:r.meta,gid:r.gid||null,t:r.t,d:today()}))){toast('Ese pick ya está registrado');return}NB.picks.unshift({id:Date.now(),t:r.t,p:+r.p.toFixed(3),q:r.q,st:r.st||'',sk:r.sk||null,gid:r.gid||null,ko:r.ko||null,meta:r.meta?{...r.meta,...mx}:null,res:null,d:today(),ts:Date.now()});SV('nbapicks',NB.picks);nbPicks();toast('Pick NBA registrado')}
 function nbK(){const D=NB.picks.filter(x=>x.res),w=D.filter(x=>x.res==='w').length,E=D.reduce((t,x)=>t+x.p,0);NB.k=Math.max(.45,Math.min(.85,.75*(D.length>=8?(w+6)/(E+6):1)))}
 // ---- Registro de aciertos NBA (mismo estilo del menú Modelo de fútbol) ----
 function nbTab(t){NB.tab=t;nbPicks()}
