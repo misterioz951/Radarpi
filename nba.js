@@ -127,6 +127,9 @@ const pOver=(P,L)=>shr(1-nbCdf(Math.floor(L),P.m,P.v),P.cur);
 // Calibración con tu historial (210 picks): los «Más» prometían ~60% y acertaban ~45% en las dos mitades del periodo; los «Menos» estaban bien (−2 pts).
 // Por eso el «Más» se recorta 10 puntos. Se revisa con una copia nueva cuando haya más picks resueltos.
 // Peso del modelo en líneas alternativas (el resto es el mercado). Tu historial: «Más» alternativas de PTS 5/8 (62% vs 69% prometido), de REB 1/7 (14% vs 61%) → REB se apoya casi todo en el mercado.
+// Peso del modelo en líneas principales (el resto es el mercado). Con 259 props resueltos el acierto real (53%) quedó más cerca de la probabilidad
+// implícita de la cuota (56%) que de la del modelo (59%), y la «ventaja» declarada no se relacionó con el retorno: el mercado predice igual o mejor que el modelo.
+const NB_MW=.25;
 const nbAW=st=>({pts:.4,ast:.4,tp:.4,reb:.15})[st]??.3;
 function nbAnchorPA(o){   // media del modelo ajustada para coincidir con el mercado en la línea principal
   if(!o||!o.real||!o.ov||!o.un||!o.ov.q||!o.un.q)return null;
@@ -147,9 +150,14 @@ async function nbo(path,params){const ks=NC.keys.split(/[\s,]+/).filter(Boolean)
       const why=code==='OUT_OF_USAGE_CREDITS'?'se acabaron los créditos de esta llave: espera a que renueve el mes, o agrega otra llave en Ajustes NBA':code==='INVALID_KEY'?'la llave no es válida: revisa que esté completa y sin espacios':code==='EXCEEDED_FREQ_LIMIT'||r.status===429?'demasiadas peticiones seguidas: espera un minuto y vuelve a escanear':(msg||'error sin detalle');
       throw new Error('The Odds API '+r.status+' ('+why+')')}
     return r.json()}}
+// Precio de referencia por cuota. Antes se tomaba el MEJOR precio entre todas las casas (cada lado por separado, de casas distintas): eso infla la «ventaja»
+// porque casi nadie puede apostar a ese precio en todos los picks. Ahora: mediana de las casas en la línea más repetida (recomendado), una casa elegida
+// (NC.bk) o el mejor precio (NC.bk='best', como antes). qb guarda siempre el mejor precio visto y nb cuántas casas la publican.
 function bestOf(rows){const g={};for(const x of rows)(g[x.k]=g[x.k]||[]).push(x);const o={};
-  for(const k in g){const c={};g[k].forEach(x=>c[x.p]=(c[x.p]||0)+1);const p=Object.keys(c).sort((a,b)=>c[b]-c[a])[0];o[k]={p:p==='undefined'?null:+p,q:Math.max(...g[k].filter(x=>String(x.p)===p).map(x=>x.q))}}return o}
-const rowsOf=ev=>{const R=[];for(const b of ev.bookmakers||[])for(const m of b.markets||[])for(const o of m.outcomes||[])R.push({k:m.key+'|'+nz(o.description||o.name)+'|'+(o.description?o.name:'')+(/_alternate$/.test(m.key)?'@'+o.point:''),p:o.point,q:o.price});return R};
+  for(const k in g){const c={};g[k].forEach(x=>c[x.p]=(c[x.p]||0)+1);const p=Object.keys(c).sort((a,b)=>c[b]-c[a])[0],at=g[k].filter(x=>String(x.p)===p),qs=at.map(x=>x.q).sort((a,b)=>a-b),
+      med=qs.length%2?qs[(qs.length-1)/2]:(qs[qs.length/2-1]+qs[qs.length/2])/2,best=qs[qs.length-1],own=NC.bk&&NC.bk!=='med'&&NC.bk!=='best'?at.find(x=>x.b===NC.bk):null;
+    o[k]={p:p==='undefined'?null:+p,q:NC.bk==='best'?best:own?own.q:+med.toFixed(3),qb:best,nb:qs.length}}return o}
+const rowsOf=ev=>{const R=[];for(const b of ev.bookmakers||[])for(const m of b.markets||[])for(const o of m.outcomes||[])R.push({b:b.key,k:m.key+'|'+nz(o.description||o.name)+'|'+(o.description?o.name:'')+(/_alternate$/.test(m.key)?'@'+o.point:''),p:o.point,q:o.price});return R};
 async function nbOdds(games){
   const ev=await nbo('odds',{regions:'us',markets:'h2h,spreads,totals'}),out={};
   const lt=s=>nz(s).split(' ').pop();for(const e of ev){const g=games.find(x=>lt(x.h.n)===lt(e.home_team)&&lt(x.a.n)===lt(e.away_team));if(g)out[g.id]={eid:e.id,o:bestOf(rowsOf(e))}}
@@ -272,7 +280,7 @@ function nbCands(g){const out=[],veto=[];
   for(const c of nbAll(g)){
     if(!c.real||c.q==null||c.q<1.01)continue;
     if(!c.anch&&c.fair!=null&&c.p-c.fair>.12){veto.push({n:c.n,p:c.p,ref:c.fair});continue}
-    const F=FM(),pr=c.anch?c.p:(c.fair!=null?.5*c.p+.5*c.fair:c.p),e=pr*c.q-1,pmin={r:.56,s:.56,b:.54,w:.5}[cfg.fm||'r']||.56;
+    const F=FM(),pr=c.anch?c.p:(c.fair!=null?NB_MW*c.p+(1-NB_MW)*c.fair:c.p),e=pr*c.q-1,pmin={r:.56,s:.56,b:.54,w:.5}[cfg.fm||'r']||.56;
     const GT=nbGate(c.kind,c.side,/\(alt\.\)/.test(c.n||''));if(GT&&GT.block&&!NC.ng)continue;
     if(c.q<Math.max(F.qa,1.2)||c.q>Math.min(F.qb,2.6)||pr<pmin||e<Math.max(F.ea,.01)||e>.25||(GT&&(pr<GT.p||e<GT.e)))continue;
     const sc=pr*.6+Math.min(e,.12)*1.5+(c.kind==='Partido'?.01:0)-(c.cur!=null&&c.cur<5?.03:0)-(c.fair==null&&!c.anch?.02:0);
@@ -323,7 +331,7 @@ function nbTicket(g,c,lean,veto,label){
   const st=nbStake(c);
   NB.reg[c.k]={t:c.full,p:c.p,q:c.q,g:g.a.ab+'@'+g.h.ab,st:c.kind,sk:st,gid:g.id,ko:g.date,meta:c.meta||null};
   return `<div class="tk ${lean?'':'A'}"><small class="tkl">${label||(lean?'LECTURA DEL MODELO · SIN CUOTA REAL':'PICK DE LA APP · SEGÚN REGLAS')}</small><div class="tk1"><b class="n">${esc(c.n)}</b></div>
-<div class="tk2"><span><b>${Math.round(c.p*100)}%</b> prob.</span>${c.q?`<span>cuota <b>@${c.q}</b></span><span>valor <b>${c.e>=0?'+':''}${Math.round(c.e*100)}%</b></span>`:`<span>cuota mínima <b>@${(1.05/c.p).toFixed(2)}</b></span>`}<span>stake base <b>${st}/9</b></span></div>
+<div class="tk2"><span><b>${Math.round(c.p*100)}%</b> prob.</span>${c.q?`<span>cuota <b>@${c.q}</b></span><span>valor <b>${c.e>=0?'+':''}${Math.round(c.e*100)}%</b></span><span>mínima para valor <b>@${(1.04/c.p).toFixed(2)}</b></span>`:`<span>cuota mínima <b>@${(1.05/c.p).toFixed(2)}</b></span>`}<span>stake base <b>${st}/9</b></span></div>
 <div class="meter${st>=5?' hi':''}" role="img" aria-label="Stake ${st} de 9">${Array.from({length:9},(_,k)=>`<i class="${k<st?'f':''}"></i>`).join('')}</div>
 ${nbBars(c)}${nbCtxNote(c)}${c.hits?'<div class="mr-s" style="margin-top:6px">Superó esa línea en <b>'+c.hits+'</b> de sus últimos partidos. Verifica que tu casa tenga esa línea (o más baja) y confirma que juega.</div>':''}${lean?'<div class="tkw">'+nbNoOddsNote(g,c)+'</div>':''}
 <div class="acts2" style="margin-top:8px"><button class="btn s" onclick="nbLog('${c.k}')">＋ Registrar pick</button></div></div>`}
@@ -549,7 +557,7 @@ window.nbCombiSource=async say=>{if(!NC.keys.trim())throw new Error('necesita ll
   NB.dupSet=new Set();const dup=(g,p,st)=>{if(NC.dup)return false;const hit=NB.picks.some(k=>!k.res&&String(k.gid)===String(g.id)&&k.meta&&k.meta.pid===p.id&&k.meta.stat===st);if(hit)NB.dupSet.add(g.id+'|'+p.id+'|'+st);return hit};
   NB.altN=0;return NB.g.map(g=>{const m=[],q={},fc={},put=(n,p,qq,fair)=>{if(!qq)return;m.push([n,p]);q[n]=qq;if(fair)fc[n]=fair};
     const gtP=nbGate('Partido','');if(NC.ng||!(gtP&&gtP.block))gameCands(g).forEach(c=>put(g.a.ab+'@'+g.h.ab+': '+c.n,c.p,c.q,c.fair));
-    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(STX).forEach(st=>{if(dup(g,p,st))return;const o=nbPropOpts(g,p,st);if(!o||!o.real)return;const a=o.ov.q,b=o.un.q,pf=a&&b?[(1/a)/(1/a+1/b),(1/b)/(1/a+1/b)]:[null,null];[o.ov,o.un].forEach((x,i)=>{const gt=nbGate(STX[st][0],x.name);if(!NC.ng&&gt&&gt.block)return;put(p.n+' '+x.name+' '+o.L+' '+STX[st][0],pf[i]==null?x.pr:.5*x.pr+.5*pf[i],x.q,pf[i])})})));
+    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(STX).forEach(st=>{if(dup(g,p,st))return;const o=nbPropOpts(g,p,st);if(!o||!o.real)return;const a=o.ov.q,b=o.un.q,pf=a&&b?[(1/a)/(1/a+1/b),(1/b)/(1/a+1/b)]:[null,null];[o.ov,o.un].forEach((x,i)=>{const gt=nbGate(STX[st][0],x.name);if(!NC.ng&&gt&&gt.block)return;put(p.n+' '+x.name+' '+o.L+' '+STX[st][0],pf[i]==null?x.pr:NB_MW*x.pr+(1-NB_MW)*pf[i],x.q,pf[i])})})));
     // Líneas alternativas (si «Incluir líneas alternativas» está activo): Combi puede elegir una línea más baja de «Más» o más alta de «Menos»,
     // con cuota menor pero más probable. La referencia de mercado se calcula ajustando la media del modelo para que coincida con el mercado en la línea principal.
     if(NC.alt){const od=NB.od&&NB.od[g.id]&&NB.od[g.id].o;if(od){const AM={pts:'player_points_alternate',reb:'player_rebounds_alternate',ast:'player_assists_alternate',tp:'player_threes_alternate'};
@@ -576,6 +584,7 @@ function nbInit(){$('#nba-root').innerHTML=`<div class="combo-page-head"><div cl
 function nbInitGeneralSettings(){
   const fields={ 'nba-keys-general': 'keys', 'nba-sgo-general':'sgo', 'nba-apisports-general':'apisports', 'nba-bdl-general':'bdl', 'nba-games-general':'games', 'nba-per-general':'per' };
   Object.entries(fields).forEach(([id,key])=>{const e=document.getElementById(id);if(!e)return;e.value=NC[key]??'';e.addEventListener('change',()=>{if(key==='games')NC[key]=Math.max(1,Math.min(10,+e.value||3));else if(key==='per')NC[key]=Math.max(3,Math.min(12,+e.value||8));else NC[key]=e.value;nbSet();});});
+  const bk=document.getElementById('nba-bk-general');if(bk){bk.value=NC.bk||'med';bk.addEventListener('change',()=>{NC.bk=bk.value;nbSet();toast('Vuelve a escanear NBA para usar el nuevo precio de referencia.',4000)})}
   [['nba-alt-general','alt'],['nba-lp-general','lp'],['nba-ng-general','ng'],['nba-dup-general','dup']].forEach(([id,k])=>{const e=document.getElementById(id);if(!e)return;e.checked=!!NC[k];e.addEventListener('change',()=>{NC[k]=e.checked;nbSet();if(k==='lp'||k==='ng')nbDraw()})});
   const save=document.getElementById('nba-settings-save');if(save)save.onclick=()=>{nbSet();const status=document.getElementById('nba-settings-status');if(status)status.textContent='Ajustes NBA guardados en este navegador.';};
 }
