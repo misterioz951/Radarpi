@@ -25,7 +25,7 @@ const PHI={total:1.3,team:1.2};              // sobredispersión: varianza = med
 const KIND={total:'córners totales',home:'córners del local',away:'córners del visitante'};
 
 // ---------- errores y diagnóstico ----------
-const HINT={auth:'La llave no es válida o no tiene acceso: revisa que esté completa, sin espacios, y que la cuenta esté activa.',plan:'Tu plan no incluye ese recurso (por ejemplo cuotas, esa liga o esa temporada).',limit:'Se alcanzó el límite de solicitudes: espera a mañana, usa otra llave o baja el número de partidos.',rate:'Demasiadas solicitudes por minuto: espera un minuto y vuelve a intentar.',scancap:'Tope de solicitudes de este escaneo: lo ya consultado queda guardado y el siguiente escaneo continúa.',nostats:'La liga o los partidos no publican estadísticas de córners.',noodds:'Ningún proveedor publica cuotas de córners para este partido (o tu plan no las incluye).',network:'Sin conexión o bloqueo del navegador: reintenta.',api:'La API devolvió un error: mira el detalle.'};
+const HINT={auth:'La llave no es válida o no tiene acceso: revisa que esté completa, sin espacios, y que la cuenta esté activa.',plan:'Tu plan de API-Football no incluye ese parámetro, liga o temporada (el plan gratis no permite «last» ni «next»). El historial se toma de ESPN cuando se puede.',limit:'Se alcanzó el límite de solicitudes: espera a mañana, usa otra llave o baja el número de partidos.',rate:'Demasiadas solicitudes por minuto: espera un minuto y vuelve a intentar.',scancap:'Tope de solicitudes de este escaneo: lo ya consultado queda guardado y el siguiente escaneo continúa.',nostats:'La liga o los partidos no publican estadísticas de córners.',noodds:'Ningún proveedor publica cuotas de córners para este partido (o tu plan no las incluye).',network:'Sin conexión o bloqueo del navegador: reintenta.',api:'La API devolvió un error: mira el detalle.'};
 const ICON={auth:'🔑',plan:'🔒',limit:'⛔',rate:'⏱',scancap:'⏸',nostats:'◔',noodds:'¤',network:'📡',api:'⚠'};
 const mkErr=(kind,msg,extra)=>Object.assign(new Error(msg),{kind},extra||{});
 const issue=(match,stage,e)=>{diag.issues.push({match,stage,kind:e.kind||'api',msg:String(e.message||e).slice(0,200)})};
@@ -39,6 +39,13 @@ function bump(){const {k,u}=counter();write(k,{d:u.d,n:u.n+1})}
 // ---------- API-Football ----------
 const AFBASE='https://v3.football.api-sports.io/';
 async function http(url,opts,label){let r;try{r=await fetch(url,{...opts,signal:AbortSignal.timeout?AbortSignal.timeout(15000):undefined})}catch(e){throw mkErr('network',label+': '+(e&&e.name==='TimeoutError'?'tiempo agotado':'sin conexión o bloqueado por el navegador'))}let j=null;try{j=await r.json()}catch{}return {r,j}}
+function afErrKind(er,t){
+  const keys=Array.isArray(er)?'':Object.keys(er).join(' ');
+  if(/\bplan\b/i.test(keys)||/free plans?|not have access to|this season|subscription/i.test(t))return 'plan';
+  if(/rate/i.test(keys)||/too many requests|rate limit/i.test(t))return 'rate';
+  if(/token|key|suspend|account|invalid|missing/i.test(keys+' '+t)&&!/request limit|reached the request/i.test(t))return 'auth';
+  if(/request|limit|quota/i.test(keys+' '+t))return 'limit';
+  return 'api'}
 async function af(path,params={},opts={}){
   const key=getAF();if(!key)throw mkErr('auth','Falta la llave de API-Football (guárdala en este módulo o en Ajustes).');
   if(!opts.free){const {u}=counter();if(u.n>=dailyCap())throw mkErr('limit','Límite propio de '+dailyCap()+' solicitudes por día alcanzado (llevas '+u.n+').');if(diag.reqs>=SCANCAP)throw mkErr('scancap','Tope de '+SCANCAP+' solicitudes por escaneo alcanzado.')}
@@ -52,7 +59,7 @@ async function af(path,params={},opts={}){
   if(r.status===429)throw mkErr('rate','API-Football: demasiadas solicitudes seguidas (HTTP 429).');
   if(!r.ok)throw mkErr('api','API-Football HTTP '+r.status);
   const er=j&&j.errors;if(er&&(Array.isArray(er)?er.length:Object.keys(er).length)){const t=Array.isArray(er)?er.join(' · '):Object.entries(er).map(([a,b])=>a+': '+b).join(' · ');
-    const kind=/token|key|access|suspend|account/i.test(t)?'auth':/rate/i.test(t)?'rate':/request|limit|quota/i.test(t)?'limit':/plan|subscription|season|free/i.test(t)?'plan':'api';throw mkErr(kind,'API-Football: '+t.slice(0,200))}
+    const kind=afErrKind(er,t);throw mkErr(kind,'API-Football: '+t.slice(0,200))}
   return j?(j.response==null?[]:j.response):[]}
 async function afStatus(){return af('status',{},{free:true})}
 
@@ -73,11 +80,22 @@ window.clearRadarCornersCache=async()=>{await cacheReady;cacheMem={};if(cacheDb)
 
 // ---------- córners de un partido y de un equipo ----------
 async function cornersOf(fid,ttl){return cached('fs_'+fid,ttl,async()=>{const r=await af('fixtures/statistics',{fixture:fid}),o={};for(const t of r){const s=(t.statistics||[]).find(z=>/corner kicks/i.test(z.type||''));if(s&&s.value!=null&&!isNaN(+s.value))o[t.team.id]=+s.value}return o})}
-async function histOf(f,t,isE){if(!isE)return teamHistory(t.id);const lg=f.league.id;let r=await RadarSrc.history(lg,t.id,HN);
+async function histOf(f,t,isE){
+  if(!isE){const tw=f._espn;
+    if(tw&&window.RadarSrc){try{const tid=String(t.id)===String(f.teams.home.id)?tw.teams.home.id:tw.teams.away.id,r=await RadarSrc.history(tw.league.id,tid,HN);
+      if(r&&r.rows&&r.rows.length>=4){diag.src=diag.src||{};const k=(r.src||'ESPN')+' (gemelo ESPN)';diag.src[k]=(diag.src[k]||0)+1;return r}}catch{}}
+    return teamHistory(t.id)}const lg=f.league.id;let r=await RadarSrc.history(lg,t.id,HN);
   if(r.rows.length<4){const g=await RadarSrc.fduHistory(lg,t.name,HN).catch(()=>null);if(g&&g.rows.length>r.rows.length)r=g}
   diag.src=diag.src||{};diag.src[r.src]=(diag.src[r.src]||0)+1;return r}
+const noLast=()=>localStorage.getItem('radarpi_af_nolast')==='1';
+async function afSeasonFT(tid){const d=new Date(),y=d.getUTCFullYear(),ss=d.getUTCMonth()>=6?[y,y-1]:[y-1,y];let out=[],err=null;
+  for(const s of ss){try{out=out.concat(await af('fixtures',{team:tid,season:s,status:'FT'}))}catch(e){if(e.kind!=='plan')throw e;err=e}if(out.length>=HN)break}
+  if(!out.length&&err)throw err;return out}
+async function afLastFT(tid){
+  if(!noLast()){try{return await af('fixtures',{team:tid,last:HN,status:'FT'})}catch(e){if(e.kind!=='plan')throw e;localStorage.setItem('radarpi_af_nolast','1')}}
+  return afSeasonFT(tid)}
 async function teamHistory(tid){return cached('th_'+tid,20*3600e3,async()=>{
-  const fx=(await af('fixtures',{team:tid,last:HN,status:'FT'})).slice().sort((a,b)=>new Date(b.fixture.date)-new Date(a.fixture.date)),rows=[];let miss=0;
+  const fx=(await afLastFT(tid)).slice().sort((a,b)=>new Date(b.fixture.date)-new Date(a.fixture.date)),rows=[];let miss=0;
   for(const f of fx){if(rows.length>=HN)break;const fid=f.fixture&&f.fixture.id;if(!fid)continue;let m;
     try{m=await cornersOf(fid,30*864e5)}catch(e){if(['limit','auth','rate','scancap','plan'].includes(e.kind))throw e;miss++;continue}
     const home=f.teams.home.id===tid,opp=home?f.teams.away.id:f.teams.home.id;
@@ -154,7 +172,7 @@ async function getFixtures(){let primary=[],espn=[];
   try{espn=await cached('espn_'+mode+'_'+cnSel().join(','),mode==='live'?45e3:3*60e3,()=>espnFixtures(mode==='live'));diag.espnFixtures=espn.length}catch(e){diag.espnFailures=(diag.espnFailures||0)+1}
   if(cnSel().length){const sim=(f,e)=>similar(f.teams&&f.teams.home&&f.teams.home.name,e.teams.home.name)&&similar(f.teams&&f.teams.away&&f.teams.away.name,e.teams.away.name)&&Math.abs(new Date(f.fixture.date)-new Date(e.fixture.date))<4*3600e3;primary=primary.filter(f=>espn.some(e=>sim(f,e)));diag.afFixtures=primary.length}
   const merged=primary.map(f=>({...f,_source:'API-Football'}));
-  for(const e of espn){const dup=merged.some(f=>similar(f.teams&&f.teams.home&&f.teams.home.name,e.teams.home.name)&&similar(f.teams&&f.teams.away&&f.teams.away.name,e.teams.away.name)&&Math.abs(new Date(f.fixture.date)-new Date(e.fixture.date))<4*3600e3);if(!dup)merged.push(e)}
+  for(const e of espn){const dup=merged.find(f=>similar(f.teams&&f.teams.home&&f.teams.home.name,e.teams.home.name)&&similar(f.teams&&f.teams.away&&f.teams.away.name,e.teams.away.name)&&Math.abs(new Date(f.fixture.date)-new Date(e.fixture.date))<4*3600e3);if(dup)dup._espn=e;else merged.push(e)}
   return merged}
 function spreadByLeague(items,limit){const groups=new Map();for(const f of items){const k=String(f.league?.id||f.league?.name||'sin-liga');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(f)}const out=[];while(out.length<limit&&groups.size){for(const [k,a] of groups){if(a.length)out.push(a.shift());if(out.length>=limit)break;if(!a.length)groups.delete(k)}}return out}
 async function research(match,league){const c=cfgRead();if(!c.br||!c.or)return {text:'Investigación IA no activada: configura Brave Search y OpenRouter en Ajustes.',source:'Sin IA'};try{const q=`football soccer ${match} ${league} corners recent form tactical wide attacks injuries team news`;const u='https://api.search.brave.com/res/v1/web/search?'+new URLSearchParams({q,count:'5',country:'CO',search_lang:'es'});const {data}=await fetchJSON(u,{headers:{Accept:'application/json','X-Subscription-Token':c.br}},'Brave Search');const articles=(data.web?.results||[]).slice(0,5).map(x=>({title:x.title,description:x.description,url:x.url}));if(!articles.length)return {text:'Brave Search no encontró noticias útiles verificables.',source:'Brave Search'};const prompt=`Resume solo lo que dicen estas fuentes sobre ${match} (${league}) y su posible efecto en córners. No inventes datos ni pronostiques cuotas. Señala hechos confirmados y dudas. Fuentes: ${JSON.stringify(articles)}`;const rr=await fetchJSON('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+c.or,'HTTP-Referer':'https://github.com/','X-Title':'RadarPi'},body:JSON.stringify({model:'openrouter/free',temperature:0,max_tokens:500,messages:[{role:'user',content:prompt}]})},'OpenRouter');return {text:rr.data.choices?.[0]?.message?.content||'Sin resumen IA',source:'Brave Search + OpenRouter',links:articles}}catch(e){return {text:'No se pudo completar la investigación: '+e.message,source:'IA no disponible'}}}
