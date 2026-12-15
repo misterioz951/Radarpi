@@ -129,7 +129,7 @@ const pOver=(P,L)=>shr(1-nbCdf(Math.floor(L),P.m,P.v),P.cur);
 // Peso del modelo en líneas alternativas (el resto es el mercado). Tu historial: «Más» alternativas de PTS 5/8 (62% vs 69% prometido), de REB 1/7 (14% vs 61%) → REB se apoya casi todo en el mercado.
 // Peso del modelo en líneas principales (el resto es el mercado). Con 259 props resueltos el acierto real (53%) quedó más cerca de la probabilidad
 // implícita de la cuota (56%) que de la del modelo (59%), y la «ventaja» declarada no se relacionó con el retorno: el mercado predice igual o mejor que el modelo.
-const nbMW=()=>Math.min(.8,Math.max(.2,(NC.mw!=null&&NC.mw!==''?+NC.mw:50)/100)),nbME=()=>Math.max(0,(NC.me!=null&&NC.me!==''?+NC.me:2)/100);   // peso del modelo (%) y ventaja mínima (%), ajustables en Ajustes → NBA
+const nbMW=()=>Math.min(.8,Math.max(.2,(NC.mw!=null&&NC.mw!==''?+NC.mw:50)/100)),nbME=()=>Math.max(0,(NC.me!=null&&NC.me!==''?+NC.me:3)/100);   // peso del modelo (%) y ventaja mínima (%), ajustables en Ajustes → NBA
 const nbAW=st=>({pts:.4,ast:.4,tp:.4,reb:.15})[st]??.3;
 function nbAnchorPA(o){   // media del modelo ajustada para coincidir con el mercado en la línea principal
   if(!o||!o.real||!o.ov||!o.un||!o.ov.q||!o.un.q)return null;
@@ -187,10 +187,10 @@ async function nbRatings(force){
     const pf=((a?a.pf*g0:0)+(b?b.pf*w:0))/d,pa=((a?a.pa*g0:0)+(b?b.pa*w:0))/d;t[id]={gp:g0,pf,pa};S+=pf;N++}
   if(N<20)return null;
   const v={L:S/N,t};SV('nb_rt',{t:Date.now(),v});return v}
-function nbRest(g,s){if(!g||!s||typeof s!=='object')return{b2b:false,n4:0,d:null};const f=s.f;if(!f||!Array.isArray(f.dts)||!f.dts.length)return{b2b:false,n4:0,d:null};const t=Date.parse(g.date),h=(t-Date.parse(f.dts[0]))/36e5;
+function nbRest(g,s){const f=s.f;if(!f||!f.dts||!f.dts.length)return{b2b:false,n4:0,d:null};const t=Date.parse(g.date),h=(t-Date.parse(f.dts[0]))/36e5;
   return{b2b:h<30,n4:f.dts.filter(d=>(t-Date.parse(d))/36e5<100).length,d:h}}
 const restPen=r=>r.b2b?1.8:(r.n4>=2?.8:0),restF=r=>r.b2b?.97:(r.n4>=2?.985:(r.d!=null&&r.d>=72?1.01:1));
-function nbCtx(g,tm,s){if(!g||!g.h||!g.a)return{f:1,def:1,pace:1,rest:1,r:{b2b:false,n4:0,d:null}};const mine=tm===g.h.ab?g.h:g.a,opp=tm===g.h.ab?g.a:g.h,L=NB.rt&&NB.rt.L,r=nbRest(g,mine);let def=1,pace=1;
+function nbCtx(g,tm,s){const mine=tm===g.h.ab?g.h:g.a,opp=tm===g.h.ab?g.a:g.h,L=NB.rt&&NB.rt.L,r=nbRest(g,mine);let def=1,pace=1;
   if(L&&opp.r&&mine.r){def=1+(Math.max(.9,Math.min(1.1,opp.r.pa/L))-1)*.7;pace=Math.pow(Math.max(.96,Math.min(1.04,(opp.r.pf+opp.r.pa+mine.r.pf+mine.r.pa)/(4*L))),.5)}
   const d=Math.pow(def,({pts:1,pra:.7,ast:.5,tp:.5,reb:.2})[s]??.5);
   return{f:d*pace*restF(r),def:d,pace,rest:restF(r),r}}
@@ -203,7 +203,7 @@ const nbCtxNote=c=>{const x=c&&c.cx;if(!x)return '';const p=[],pc=v=>(v>1?'+':''
   if(x.bo!=null&&x.bo<.995)p.push('riesgo de partido desigual '+pc(x.bo));
   if(x.r&&x.r.b2b)p.push('back-to-back (−3%)');else if(x.r&&x.r.n4>=2)p.push('3.er juego en 4 noches (−1.5%)');else if(x.rest>1)p.push('equipo descansado (+1%)');
   return p.length?'<div class="mr-s" style="margin-top:6px">Contexto: '+p.join(' · ')+'</div>':''};
-function gameModel(g){if(!g||!g.h||!g.a||!g.h.f||!g.a.f)return null;
+function gameModel(g){if(!g.h.f||!g.a.f)return null;
   const L=NB.rt&&NB.rt.L,rh=g.h.r,ra=g.a.r;let hp,ap;
   if(L&&rh&&ra){const pfh=.5*g.h.f.pf+.5*rh.pf,pah=.5*g.h.f.pa+.5*rh.pa,pfa=.5*g.a.f.pf+.5*ra.pf,paa=.5*g.a.f.pa+.5*ra.pa;hp=L+.85*((pfh-L)+(paa-L))+1.5;ap=L+.85*((pfa-L)+(pah-L))-1.5}
   else{hp=(g.h.f.pf+g.a.f.pa)/2+1.5;ap=(g.a.f.pf+g.h.f.pa)/2-1.5}
@@ -271,11 +271,11 @@ function nbAll(g){const C=[];
 function nbGate(kind,side,alt){
   const sd=x=>(x.meta&&x.meta.side)||(/\bMás\b/.test(x.t||'')?'Más':/\bMenos\b/.test(x.t||'')?'Menos':''),al=x=>/\(alt\.\)/.test(x.t||'');
   const D=NB.picks.filter(x=>(x.res==='w'||x.res==='l')&&x.st===kind&&(kind==='Partido'||((!side||sd(x)===side)&&!!alt===al(x))));
-  const n=D.length;if(n<6)return null;
-  const w=D.filter(x=>x.res==='w').length,pr=D.reduce((t,x)=>t+x.p,0)/n,hit=w/n,def=pr-hit;
-  // Bloqueo: 6+ resueltos y −30 pts, 15+ y −15 pts, o 25+ y −12 pts. Más exigente: 10+ y −8 pts. Se separan las líneas alternativas de las principales.
-  if((def>=.30)||(n>=15&&def>=.15)||(n>=25&&def>=.12))return{block:true,n,hit,pr,kind,side,alt:!!alt};
-  return n>=10&&def>=.08?{p:.66,e:.04}:null}
+  const n=D.length;if(n<8)return null;
+  const w=D.filter(x=>x.res==='w').length,pr=D.reduce((t,x)=>t+x.p,0)/n,hit=w/n,up=hit+1.28*Math.sqrt(Math.max(hit*(1-hit),.02)/n);
+  // Bloqueo: con 8+ resueltos, aunque tomemos el extremo optimista (90%), el acierto real queda por debajo de lo que el modelo prometía.
+  if(up<pr)return{block:true,n,hit,pr,kind,side,alt:!!alt};
+  return n>=10&&hit<pr-.08?{p:.66,e:.06}:null}
 function nbCands(g){const out=[],veto=[],why={tot:0,noq:0,veto:0,gate:0,q:0,p:0,e:0},mw=nbMW(),me=nbME();
   // Umbrales propios de NBA: antes se tomaba el rango de cuota y la ventaja del modo de FÚTBOL (cuota máxima 1.9), lo que dejaba fuera casi todos los props a @1.91 o más.
   for(const c of nbAll(g)){
@@ -286,7 +286,7 @@ function nbCands(g){const out=[],veto=[],why={tot:0,noq:0,veto:0,gate:0,q:0,p:0,
     const GT=nbGate(c.kind,c.side,/\(alt\.\)/.test(c.n||''));if(GT&&GT.block&&!NC.ng){why.gate++;continue}
     if(c.q<1.2||c.q>2.6){why.q++;continue}
     if(pr<.52||(GT&&pr<GT.p)){why.p++;continue}
-    if(e<me||e>.25||(GT&&e<GT.e)){why.e++;continue}
+    if(e<me+(c.side==='Más'?.03:0)||e>.25||(GT&&e<GT.e)){why.e++;continue}
     const sc=pr*.6+Math.min(e,.12)*1.5+(c.kind==='Partido'?.01:0)-(c.cur!=null&&c.cur<5?.03:0)-(c.fair==null&&!c.anch?.02:0);
     out.push(Object.assign({},c,{p:pr,pm:c.p,e,sc}))}
   return{out:out.sort((a,b)=>b.sc-a.sc),veto,why}}
@@ -591,7 +591,7 @@ function nbInit(){$('#nba-root').innerHTML=`<div class="combo-page-head"><div cl
 function nbInitGeneralSettings(){
   const fields={ 'nba-keys-general': 'keys', 'nba-sgo-general':'sgo', 'nba-apisports-general':'apisports', 'nba-bdl-general':'bdl', 'nba-games-general':'games', 'nba-per-general':'per' };
   Object.entries(fields).forEach(([id,key])=>{const e=document.getElementById(id);if(!e)return;e.value=NC[key]??'';e.addEventListener('change',()=>{if(key==='games')NC[key]=Math.max(1,Math.min(10,+e.value||3));else if(key==='per')NC[key]=Math.max(3,Math.min(12,+e.value||8));else NC[key]=e.value;nbSet();});});
-  [['nba-mw-general','mw',50],['nba-me-general','me',2]].forEach(([id,k,d])=>{const e=document.getElementById(id);if(!e)return;e.value=NC[k]!=null&&NC[k]!==''?NC[k]:d;e.addEventListener('change',()=>{NC[k]=e.value===''?d:+e.value;nbSet();nbDraw()})});
+  [['nba-mw-general','mw',50],['nba-me-general','me',3]].forEach(([id,k,d])=>{const e=document.getElementById(id);if(!e)return;e.value=NC[k]!=null&&NC[k]!==''?NC[k]:d;e.addEventListener('change',()=>{NC[k]=e.value===''?d:+e.value;nbSet();nbDraw()})});
   const bk=document.getElementById('nba-bk-general');if(bk){bk.value=NC.bk||'med';bk.addEventListener('change',()=>{NC.bk=bk.value;nbSet();toast('Vuelve a escanear NBA para usar el nuevo precio de referencia.',4000)})}
   [['nba-alt-general','alt'],['nba-lp-general','lp'],['nba-ng-general','ng'],['nba-dup-general','dup']].forEach(([id,k])=>{const e=document.getElementById(id);if(!e)return;e.checked=!!NC[k];e.addEventListener('change',()=>{NC[k]=e.checked;nbSet();if(k==='lp'||k==='ng')nbDraw()})});
   const save=document.getElementById('nba-settings-save');if(save)save.onclick=()=>{nbSet();const status=document.getElementById('nba-settings-status');if(status)status.textContent='Ajustes NBA guardados en este navegador.';};
