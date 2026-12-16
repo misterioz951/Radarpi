@@ -187,7 +187,7 @@ async function nbRatings(force){
     const pf=((a?a.pf*g0:0)+(b?b.pf*w:0))/d,pa=((a?a.pa*g0:0)+(b?b.pa*w:0))/d;t[id]={gp:g0,pf,pa};S+=pf;N++}
   if(N<20)return null;
   const v={L:S/N,t};SV('nb_rt',{t:Date.now(),v});return v}
-function nbRest(g,s){const f=s.f;if(!f||!f.dts||!f.dts.length)return{b2b:false,n4:0,d:null};const t=Date.parse(g.date),h=(t-Date.parse(f.dts[0]))/36e5;
+function nbRest(g,s){const f=s&&s.f;if(!f||!f.dts||!f.dts.length)return{b2b:false,n4:0,d:null};const t=Date.parse(g.date),h=(t-Date.parse(f.dts[0]))/36e5;
   return{b2b:h<30,n4:f.dts.filter(d=>(t-Date.parse(d))/36e5<100).length,d:h}}
 const restPen=r=>r.b2b?1.8:(r.n4>=2?.8:0),restF=r=>r.b2b?.97:(r.n4>=2?.985:(r.d!=null&&r.d>=72?1.01:1));
 function nbCtx(g,tm,s){const mine=tm===g.h.ab?g.h:g.a,opp=tm===g.h.ab?g.a:g.h,L=NB.rt&&NB.rt.L,r=nbRest(g,mine);let def=1,pace=1;
@@ -196,14 +196,15 @@ function nbCtx(g,tm,s){const mine=tm===g.h.ab?g.h:g.a,opp=tm===g.h.ab?g.a:g.h,L=
   return{f:d*pace*restF(r),def:d,pace,rest:restF(r),r}}
 // Riesgo de partido desigual: con márgenes grandes los titulares se sientan en el 4.º cuarto (los de rotación corta no). Ajuste suave: hasta −6% a quien juega 28+ min
 // (la mitad entre 24 y 28), desde un margen esperado de 6 puntos (promedio del modelo y la línea de mercado si existe). Se mide con el margen guardado en cada pick.
-function nbBlow(g,p){const m=gameModel(g);if(!m)return 1;const sp=g.ln&&g.ln.sp!=null&&!isNaN(+g.ln.sp)?Math.abs(+g.ln.sp):null,M=sp!=null?(Math.abs(m.mar)+sp)/2:Math.abs(m.mar),mn=p.mn||0,w=mn>=28?1:mn>=24?.5:0;return 1-w*Math.min(.06,.008*Math.max(0,M-6))}
+function nbBlow(g,p){try{return nbBlow0(g,p)}catch{return 1}}
+function nbBlow0(g,p){const m=gameModel(g);if(!m)return 1;const sp=g.ln&&g.ln.sp!=null&&!isNaN(+g.ln.sp)?Math.abs(+g.ln.sp):null,M=sp!=null?(Math.abs(m.mar)+sp)/2:Math.abs(m.mar),mn=p.mn||0,w=mn>=28?1:mn>=24?.5:0;return 1-w*Math.min(.06,.008*Math.max(0,M-6))}
 const nbCtxNote=c=>{const x=c&&c.cx;if(!x)return '';const p=[],pc=v=>(v>1?'+':'')+Math.round((v-1)*100)+'%';
   if(Math.abs(x.def-1)>.008)p.push('defensa rival '+(x.def>1?'permisiva':'sólida')+' ('+pc(x.def)+')');
   if(Math.abs(x.pace-1)>.008)p.push('ritmo del partido '+pc(x.pace));
   if(x.bo!=null&&x.bo<.995)p.push('riesgo de partido desigual '+pc(x.bo));
   if(x.r&&x.r.b2b)p.push('back-to-back (−3%)');else if(x.r&&x.r.n4>=2)p.push('3.er juego en 4 noches (−1.5%)');else if(x.rest>1)p.push('equipo descansado (+1%)');
   return p.length?'<div class="mr-s" style="margin-top:6px">Contexto: '+p.join(' · ')+'</div>':''};
-function gameModel(g){if(!g.h.f||!g.a.f)return null;
+function gameModel(g){if(!g||!g.h||!g.a||!g.h.f||!g.a.f)return null;
   const L=NB.rt&&NB.rt.L,rh=g.h.r,ra=g.a.r;let hp,ap;
   if(L&&rh&&ra){const pfh=.5*g.h.f.pf+.5*rh.pf,pah=.5*g.h.f.pa+.5*rh.pa,pfa=.5*g.a.f.pf+.5*ra.pf,paa=.5*g.a.f.pa+.5*ra.pa;hp=L+.85*((pfh-L)+(paa-L))+1.5;ap=L+.85*((pfa-L)+(pah-L))-1.5}
   else{hp=(g.h.f.pf+g.a.f.pa)/2+1.5;ap=(g.a.f.pf+g.h.f.pa)/2-1.5}
@@ -239,11 +240,11 @@ async function nbScan(hunt){const msg=$('#nbmsg'),bs=[$('#nbgo'),$('#nbhunt')].f
     NB.rt=null;try{NB.rt=await nbRatings()}catch{}
     NB.g.forEach(g=>{g.h.r=NB.rt&&NB.rt.t[g.h.id]||null;g.a.r=NB.rt&&NB.rt.t[g.a.id]||null});
     const inj=await nbInj(),T=[];NB.g.forEach(g=>{T.push([g,g.h]);T.push([g,g.a])});let k=0;
-    await pool(T,3,async([g,s])=>{try{await nbTeam(g,s,inj)}catch(e){s.f=s.f||null;s.pl=s.pl||[];s.out=s.out||[]}msg.textContent='Equipos y jugadores '+(++k)+'/'+T.length+'…'});
+    await pool(T,3,async([g,s])=>{try{await nbTeam(g,s,inj)}catch(e){if(s){s.f=s.f||null;s.pl=s.pl||[];s.out=s.out||[]}}msg.textContent='Equipos y jugadores '+(++k)+'/'+T.length+'…'});
     const nOd=NB.od?Object.keys(NB.od).length:0;
     msg.textContent='Listo. '+NB.g.length+' partidos ('+(NB.g.some(g=>g.src==='API-NBA')?'calendario API-NBA':'calendario ESPN')+').' +(NB.od?' Props de jugadores publicados en '+(NB.pn||0)+' partido(s).'+((NB.perr||[]).length?' ('+NB.perr.slice(0,2).join(' · ')+')':''):'')+(NB.rt?' Rival y ritmo: ratings de temporada aplicados.':' Sin ratings de temporada (ESPN standings): solo forma reciente.')+(NB.od?' Cuotas reales en '+nOd+' (~'+(3+5*nOd)+' créditos).':(NC.keys.trim()?'':' Sin llave de The Odds API: solo lecturas del modelo con líneas de ESPN, sin cuota real.'))+oddsErr;
     nbDraw()}
-  catch(e){msg.textContent='Error: '+e.message+'. Usa «Probar fuentes».'}finally{bs.forEach(b=>b.disabled=false)}}
+  catch(e){const at=String(e&&e.stack||'').split('\n').find(x=>/\.js/.test(x)&&!/Promise/.test(x));msg.textContent='Error: '+e.message+(at?' ['+at.trim().replace(/^at /,'').replace(/https?:\/\/[^/]+\//,'').slice(0,70)+']':'')+'. Usa «Probar fuentes».'}finally{bs.forEach(b=>b.disabled=false)}}
 
 // ---- Dibujo ----
 const f1=x=>x.toFixed(1);
