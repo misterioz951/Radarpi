@@ -688,3 +688,6 @@ html[data-theme="sand"] .acts2 .btn:first-child,html[data-theme="sand"] .mc .act
 
 .nbh{margin:12px 0}.nbh>summary{cursor:pointer}.nbh-i{display:flex;gap:8px;margin:6px 0;font-size:13px;color:var(--ink)}.nbh-i span{min-width:18px}
 .rb-box{margin-top:10px}
+
+.leg-w{border-left:4px solid var(--ok);background:color-mix(in srgb,var(--ok) 8%,transparent)}.leg-l{border-left:4px solid var(--bad);background:color-mix(in srgb,var(--bad) 8%,transparent)}
+.leg-st{display:flex;gap:6px;align-items:center;margin-left:8px}.leg-st .btn{padding:4px 10px}

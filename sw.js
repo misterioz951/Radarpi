@@ -1,7 +1,7 @@
 /* RadarPi · service worker
    - Archivos propios: primero red (siempre la versión más nueva) y, sin conexión, la última copia guardada.
    - APIs externas (ESPN, OddsPapi, API-Football, The Odds API, Groq…): NUNCA se interceptan ni se guardan. */
-const V='radarpi-v40-hr';
+const V='radarpi-v41-cal';
 const SHELL=['./','index.html','styles.css','nba.css','app.js','descanso.js','alertas.js','rendimiento.js','respaldo.js','corners_minuto.js','ia.js','corners.js','fuentes.js','registro.js','modelo_backend.js','monitor.js','panel.js','nba.js','manifest.webmanifest','icons/icon-192.png','icons/icon-512.png'];
 self.addEventListener('install',e=>{
   e.waitUntil(caches.open(V).then(c=>Promise.all(SHELL.map(u=>c.add(new Request(u,{cache:'reload'})).catch(()=>{})))).then(()=>self.skipWaiting()));

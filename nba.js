@@ -273,14 +273,18 @@ function nbAll(g){const C=[];
 // Si un tipo de pick lleva 10+ resueltos y acierta 8+ puntos menos de lo que prometía, solo se propone con más exigencia
 // Se evalúa por tipo Y lado (los «Menos» de puntos iban bien y los «Más» muy mal: mezclarlos lo ocultaba).
 // 10+ resueltos y −8 pts: exige más. 25+ resueltos y −12 pts: NO se recomienda (se puede seguir registrando a mano para seguir midiendo).
-function nbGate(kind,side,alt){
+function nbHist(kind,side,alt){
   const sd=x=>(x.meta&&x.meta.side)||(/\bMás\b/.test(x.t||'')?'Más':/\bMenos\b/.test(x.t||'')?'Menos':''),al=x=>/\(alt\.\)/.test(x.t||'');
   const D=NB.picks.filter(x=>(x.res==='w'||x.res==='l')&&x.st===kind&&(kind==='Partido'||((!side||sd(x)===side)&&!!alt===al(x))));
   const n=D.length;if(n<8)return null;
-  const w=D.filter(x=>x.res==='w').length,pr=D.reduce((t,x)=>t+x.p,0)/n,hit=w/n,up=hit+1.28*Math.sqrt(Math.max(hit*(1-hit),.02)/n);
-  // Bloqueo: con 8+ resueltos, aunque tomemos el extremo optimista (90%), el acierto real queda por debajo de lo que el modelo prometía.
-  if(up<pr)return{block:true,n,hit,pr,kind,side,alt:!!alt};
-  return n>=10&&hit<pr-.08?{p:.66,e:.06}:null}
+  const w=D.filter(x=>x.res==='w').length,pr=D.reduce((t,x)=>t+x.p,0)/n,hit=w/n;return{n,hit,pr,up:hit+1.28*Math.sqrt(Math.max(hit*(1-hit),.02)/n)}}
+// Corrección adaptativa por tipo/lado: la probabilidad se ajusta con el déficit (o exceso) observado en tu historial, encogido para no seguir el ruido.
+// Ejemplo: «Más» de puntos 44% real contra 58% prometido (45 picks) → −10 pts. No oculta nada: el pick solo sale si todavía tiene ventaja después de corregir.
+function nbCal(kind,side,alt){const h=nbHist(kind,side,alt);if(!h)return 0;return Math.max(-.15,Math.min(.05,(h.hit-h.pr)*h.n/(h.n+20)))}
+// Bloqueo (solo si lo activas en Ajustes): el tipo no se recomienda cuando incluso el extremo optimista (90%) queda por debajo de lo prometido.
+function nbGate(kind,side,alt){if(!NC.blk)return null;const h=nbHist(kind,side,alt);if(!h)return null;
+  if(h.up<h.pr)return{block:true,n:h.n,hit:h.hit,pr:h.pr,kind,side,alt:!!alt};
+  return h.n>=10&&h.hit<h.pr-.08?{p:.66,e:.06}:null}
 // Racha contra la línea: cuántos de los últimos partidos cumplieron el lado propuesto. «Más rojo que verde» en las barras = no se recomienda (ajustable en Ajustes → NBA).
 const nbHrMin=()=>Math.min(.8,Math.max(0,(NC.hr!=null&&NC.hr!==''?+NC.hr:50)/100));
 function nbHr(arr,L,side){if(!Array.isArray(arr)||arr.length<6||L==null)return null;const ok=x=>side==='Más'?x>L:x<L,k=arr.filter(ok).length,a5=arr.slice(0,5);return{n:arr.length,k,n5:a5.length,k5:a5.filter(ok).length}}
@@ -291,16 +295,16 @@ function nbCands(g){const out=[],veto=[],why={tot:0,noq:0,veto:0,gate:0,q:0,p:0,
     why.tot++;
     if(!c.real||c.q==null||c.q<1.01){why.noq++;continue}
     if(!c.anch&&c.fair!=null&&c.p-c.fair>.15){veto.push({n:c.n,p:c.p,ref:c.fair});why.veto++;continue}
-    const pr=c.anch?c.p:(c.fair!=null?mw*c.p+(1-mw)*c.fair:c.p),e=pr*c.q-1;
-    const GT=nbGate(c.kind,c.side,/\(alt\.\)/.test(c.n||''));if(GT&&GT.block&&!NC.ng){why.gate++;continue}
+    const isAlt=/\(alt\.\)/.test(c.n||''),cal=nbCal(c.kind,c.side,isAlt),pr=Math.max(.05,Math.min(.95,(c.anch?c.p:(c.fair!=null?mw*c.p+(1-mw)*c.fair:c.p))+cal)),e=pr*c.q-1;
+    const GT=nbGate(c.kind,c.side,isAlt);if(GT&&GT.block){why.gate++;continue}
     const hr=c.kind==='Partido'?null:nbHr(c.arr,c.L,c.side);if(hr&&!(hr.k/hr.n>=nbHrMin()&&hr.k5>=2)){why.hr++;continue}
     if(c.q<1.2||c.q>2.6){why.q++;continue}
     if(pr<.52||(GT&&pr<GT.p)){why.p++;continue}
-    if(e<me+(c.side==='Más'?.03:0)||e>.25||(GT&&e<GT.e)){why.e++;continue}
+    if(e<me||e>.25||(GT&&e<GT.e)){why.e++;continue}
     const sc=pr*.6+Math.min(e,.12)*1.5+(c.kind==='Partido'?.01:0)-(c.cur!=null&&c.cur<5?.03:0)-(c.fair==null&&!c.anch?.02:0);
-    out.push(Object.assign({},c,{p:pr,pm:c.p,e,sc,hr,meta:c.meta&&hr?Object.assign({},c.meta,{h:hr.k,hn:hr.n,h5:hr.k5}):c.meta}))}
+    out.push(Object.assign({},c,{p:pr,pm:c.p,e,sc,hr,cal,meta:c.meta&&hr?Object.assign({},c.meta,{h:hr.k,hn:hr.n,h5:hr.k5}):c.meta}))}
   return{out:out.sort((a,b)=>b.sc-a.sc),veto,why}}
-function nbWhy(w){if(!w||!w.tot)return '';return `Filtros: de ${w.tot} líneas, ${w.noq} sin cuota real, ${w.gate} bloqueadas por tu historial, ${w.q} con cuota fuera de @1.20–@2.60, ${w.p} con probabilidad baja (menos de 52%), ${w.e} con ventaja menor a ${Math.round(nbME()*100)}%, ${w.hr||0} con racha en contra (barras más rojas que verdes), ${w.veto} donde el modelo se aleja mucho del mercado. `}
+function nbWhy(w){if(!w||!w.tot)return '';return `Filtros: de ${w.tot} líneas, ${w.noq} sin cuota real, ${w.gate} bloqueadas (opción activada), ${w.q} con cuota fuera de @1.20–@2.60, ${w.p} con probabilidad baja (menos de 52%), ${w.e} con ventaja menor a ${Math.round(nbME()*100)}%, ${w.hr||0} con racha en contra (barras más rojas que verdes), ${w.veto} donde el modelo se aleja mucho del mercado. `}
 // Sin cuota real: solo mercados de partido (con línea de ESPN o moneyline) y con tope de stake bajo.
 function nbLean(g){if(!gameModel(g))return null;const c=nbAll(g).filter(x=>x.kind==='Partido'&&x.q==null&&x.p>=.55).sort((a,b)=>b.p-a.p)[0];return c?Object.assign({},c,{e:null,sc:c.p}):null}
 // Pick de jugador sin cuota real: busca una línea conservadora (segunda peor marca de los últimos 10) que el modelo y el historial respaldan.
@@ -376,7 +380,7 @@ function nbPlayersHtml(g){
     if(!o)return `<div class="nbx-p nbx-na">${who}<small>Pocos partidos para proyectar</small></div>`;
     const key=o.key,va=ev>.03,pv=Math.round(o.ov.pr*100),pu=Math.round(o.un.pr*100),lead=pv>=pu;
     return `<details class="nbx-p${va?' va':''}" ${op[key]?'open':''} ontoggle="NB.op['${key}']=this.open"><summary>${who}<div class="nbx-pj"><b>${f1(o.P.m)}</b><small>línea ${o.L}</small></div><div class="nbx-pp"><span class="o${lead?' lead':''}">Más ${pv}%</span><span class="u${lead?'':' lead'}">Menos ${pu}%</span>${va?`<em>valor +${Math.round(ev*100)}%</em>`:''}</div></summary>${propBlk(g,p,st)}</details>`}).join('');
-  return ctl+`<div class="nbx-pl">${body}</div>`+(()=>{const gm=nbGate(STX[st][0],'Más');return gm&&gm.block?`<p class="status"><b>«Más» de ${STX[st][0]} no se recomienda:</b> en tu historial acertó ${Math.round(gm.hit*100)}% prometiendo ${Math.round(gm.pr*100)}% (${gm.n} picks). Puedes registrarlo a mano, o activar «Mostrar picks aunque el historial sea malo» en Ajustes → NBA.</p>`:'<p class="status">«Más» recortado 10 puntos: en tu historial acertó menos de lo que prometía. «Menos» sin recorte.</p>'})()}
+  return ctl+`<div class="nbx-pl">${body}</div>`+(()=>{const k=STX[st][0],hm=nbHist(k,'Más',false),cm=nbCal(k,'Más',false);return hm&&cm<=-.03?`<p class="status"><b>«Más» de ${k} corregido:</b> en tu historial acertó ${Math.round(hm.hit*100)}% prometiendo ${Math.round(hm.pr*100)}% (${hm.n} picks), así que su probabilidad se baja ${Math.round(-cm*100)} puntos antes de calcular la ventaja. Sale solo si aún tiene valor.</p>`:'<p class="status">«Más» recortado 10 puntos por tu historial general. «Menos» sin recorte.</p>'})()}
 function nbStat(gid,k){(NB.gs=NB.gs||{})[gid]=k;nbRefPl(gid)}
 function nbSort(gid,v){(NB.ps=NB.ps||{})[gid]=v;nbRefPl(gid)}
 function nbRefPl(gid){const g=NB.g.find(x=>String(x.id)===String(gid)),el=document.getElementById('nbpl'+gid);if(g&&el)el.innerHTML=nbPlayersHtml(g)}
@@ -418,9 +422,9 @@ function nbHealthHtml(){
   if(NC.alt){const na=NB.g.reduce((t,g)=>t+Object.keys((NB.od&&NB.od[g.id]&&NB.od[g.id].o)||{}).filter(k=>/alternate/.test(k)).length,0);add(na?0:1,na?`Líneas alternativas recibidas: ${na}.`:'«Incluir líneas alternativas» está activo pero no llegó ninguna (¿sin créditos o mercado no disponible?).')}
   {const W={tot:0,noq:0,veto:0,gate:0,q:0,p:0,e:0,hr:0};let ok=0;NB.g.forEach(g=>{try{const r=nbCands(g);ok+=r.out.length;Object.keys(W).forEach(k=>W[k]+=r.why[k]||0)}catch{}});
    add(ok?0:1,`${nbWhy(W)}Resultado: ${ok} pick${ok===1?'':'s'} que pasan todos los filtros.`)}
-  const bl=[];['PTS','REB','AST','3PM','PRA'].forEach(k=>['Más','Menos'].forEach(sd=>[false,true].forEach(al=>{const gt=nbGate(k,sd,al);if(gt&&gt.block)bl.push(`${k} «${sd}»${al?' alternativas':''} (${Math.round(gt.hit*100)}% vs ${Math.round(gt.pr*100)}% prometido, ${gt.n} picks)`)})));
-  const gp=nbGate('Partido','');if(gp&&gp.block)bl.push(`mercados de partido (${Math.round(gp.hit*100)}% vs ${Math.round(gp.pr*100)}%, ${gp.n} picks)`);
-  if(bl.length)add(1,'Sin recomendar por tu historial: '+bl.join(' · ')+(NC.ng?' (tienes activado «mostrar igual»)':'')+'.');
+  const bl=[];['PTS','REB','AST','3PM','PRA'].forEach(k=>['Más','Menos'].forEach(sd=>[false,true].forEach(al=>{const h=nbHist(k,sd,al),c=nbCal(k,sd,al);if(h&&Math.abs(c)>=.03)bl.push(`${k} «${sd}»${al?' alternativas':''} ${c>0?'+':''}${Math.round(c*100)} pts (${Math.round(h.hit*100)}% real contra ${Math.round(h.pr*100)}% prometido, ${h.n} picks)`)})));
+  {const hp=nbHist('Partido','',false),cp=nbCal('Partido','',false);if(hp&&Math.abs(cp)>=.03)bl.push(`mercados de partido ${cp>0?'+':''}${Math.round(cp*100)} pts (${Math.round(hp.hit*100)}% contra ${Math.round(hp.pr*100)}%, ${hp.n} picks)`)}
+  if(bl.length)add(1,'Probabilidad corregida por tu historial: '+bl.join(' · ')+(NC.blk?' (además tienes activado el bloqueo)':'')+'.');
   const w=Math.max(...items.map(x=>x[0]));
   return `<details class="card nbh" ${w>=2?'open':''}><summary><b>Salud de datos</b> <span class="ch ${w>=2?'bad':w?'am':'ok'}">${w>=2?'revisar':w?'atención':'todo bien'}</span></summary>${items.map(([l,t])=>`<p class="nbh-i"><span>${['✓','⚠','✗'][l]}</span>${esc(t)}</p>`).join('')}</details>`}
 function nbDraw(){nbK();const box=$('#nbres');if(!NB.g.length){box.innerHTML='';return}NB.reg={};setTimeout(()=>{try{window.alertNBA&&alertNBA()}catch{}try{nbClv()}catch{}},0);
@@ -459,9 +463,9 @@ function nbLegRes(l,g){
   if((m=t.match(/^(\w+) ([+-][\d.]+)$/))&&abs.length===2&&g.sc[m[1]]!=null){const o=abs.find(x=>x!==m[1]);return cmp(g.sc[m[1]]-g.sc[o]+(+m[2]),0,true)}
   return null}
 async function nbSettleCombos(){
-  const C=LS('combipicks',[]),P=C.filter(c=>!c.res&&!c.man&&(c.legs||[]).length&&c.legs.every(l=>l.slug==='nba'&&Date.now()-new Date(l.ko).getTime()>3*36e5));
-  if(!P.length)return 0;
-  const ids=[...new Set(P.flatMap(c=>c.legs.map(l=>String(l.event))))],G={};
+  const C=LS('combipicks',[]),P=C.filter(c=>!c.res&&!c.man&&!c.manual&&(c.legs||[]).length&&c.legs.every(l=>l.slug==='nba')),old=l=>Date.now()-new Date(l.ko).getTime()>3*36e5;
+  const ids=[...new Set(P.flatMap(c=>c.legs.filter(l=>!l.res&&old(l)).map(l=>String(l.event))))];if(!ids.length)return 0;
+  const G={};
   await pool(ids,3,async gid=>{
     const j=await nbj(NE+'summary?event='+gid),c=((j.header||{}).competitions||[])[0];
     if(!c||!(c.status&&c.status.type&&c.status.type.completed))return;
@@ -469,10 +473,12 @@ async function nbSettleCombos(){
     const box={};for(const t of (j.boxscore&&j.boxscore.players)||[]){const S=(t.statistics||[])[0];if(!S)continue;const lab=S.labels||[],ix=q=>lab.indexOf(q);
       for(const a of S.athletes||[]){const st=a.stats||[];if(!a.athlete)continue;box[nz(a.athlete.displayName)]={min:+st[ix('MIN')]||0,pts:+st[ix('PTS')]||0,reb:+st[ix('REB')]||0,ast:+st[ix('AST')]||0,tp:+String(st[ix('3PT')]||'0').split('-')[0]||0}}}
     G[gid]={sc,box}});
-  let n=0;
-  for(const c of P){const r=c.legs.map(l=>nbLegRes(l,G[String(l.event)]));
-    if(r.includes('l')){c.res='l';c.auto=true;n++}else if(r.every(x=>x==='w')){c.res='w';c.auto=true;n++}}   // con una pata nula (jugador sin minutos) o sin dato queda pendiente para revisión manual
-  if(n)SV('combipicks',C);return n}
+  let n=0,ch=false;
+  for(const c of P){
+    for(const l of c.legs){if(l.res)continue;const r=nbLegRes(l,G[String(l.event)]);if(r){l.res=r;ch=true}}   // cada línea guarda su resultado (✓ / ✗ / nula) aunque la combinada siga abierta
+    const r=c.legs.map(l=>l.res);
+    if(r.includes('l')){c.res='l';c.auto=true;n++;ch=true}else if(r.every(x=>x==='w')){c.res='w';c.auto=true;n++;ch=true}}   // basta una línea fallada para perderla; con una nula queda pendiente para revisión manual
+  if(ch)SV('combipicks',C);return n}
 async function nbAutoRes(manual){
   let cr=0;try{cr=await nbSettleCombos()}catch{}
   const P=NB.picks.filter(x=>!x.res&&x.gid&&x.meta);let n=0;
@@ -573,19 +579,19 @@ window.nbCombiSource=async say=>{if(!NC.keys.trim())throw new Error('necesita ll
   // Líneas ya registradas como pick individual de NBA y pendientes: Combi no las vuelve a ofrecer (si se pierde la línea, se perderían dos apuestas por lo mismo y la muestra contaría doble).
   NB.dupSet=new Set();const dup=(g,p,st)=>{if(NC.dup)return false;const hit=NB.picks.some(k=>!k.res&&String(k.gid)===String(g.id)&&k.meta&&k.meta.pid===p.id&&k.meta.stat===st);if(hit)NB.dupSet.add(g.id+'|'+p.id+'|'+st);return hit};
   NB.altN=0;return NB.g.map(g=>{const m=[],q={},fc={},put=(n,p,qq,fair)=>{if(!qq)return;m.push([n,p]);q[n]=qq;if(fair)fc[n]=fair};
-    const gtP=nbGate('Partido','');if(NC.ng||!(gtP&&gtP.block))gameCands(g).forEach(c=>put(g.a.ab+'@'+g.h.ab+': '+c.n,c.p,c.q,c.fair));
-    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(STX).forEach(st=>{if(dup(g,p,st))return;const o=nbPropOpts(g,p,st);if(!o||!o.real)return;const a=o.ov.q,b=o.un.q,pf=a&&b?[(1/a)/(1/a+1/b),(1/b)/(1/a+1/b)]:[null,null];[o.ov,o.un].forEach((x,i)=>{const gt=nbGate(STX[st][0],x.name);if(!NC.ng&&gt&&gt.block)return;if(!nbHrOK(o.P.a.slice(0,10),o.L,x.name))return;put(p.n+' '+x.name+' '+o.L+' '+STX[st][0],pf[i]==null?x.pr:nbMW()*x.pr+(1-nbMW())*pf[i],x.q,pf[i])})})));
+    const gtP=nbGate('Partido','');if(!(gtP&&gtP.block))gameCands(g).forEach(c=>put(g.a.ab+'@'+g.h.ab+': '+c.n,c.p,c.q,c.fair));
+    [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(STX).forEach(st=>{if(dup(g,p,st))return;const o=nbPropOpts(g,p,st);if(!o||!o.real)return;const a=o.ov.q,b=o.un.q,pf=a&&b?[(1/a)/(1/a+1/b),(1/b)/(1/a+1/b)]:[null,null];[o.ov,o.un].forEach((x,i)=>{const gt=nbGate(STX[st][0],x.name);if(gt&&gt.block)return;if(!nbHrOK(o.P.a.slice(0,10),o.L,x.name))return;put(p.n+' '+x.name+' '+o.L+' '+STX[st][0],Math.max(.05,Math.min(.95,(pf[i]==null?x.pr:nbMW()*x.pr+(1-nbMW())*pf[i])+nbCal(STX[st][0],x.name,false))),x.q,pf[i])})})));
     // Líneas alternativas (si «Incluir líneas alternativas» está activo): Combi puede elegir una línea más baja de «Más» o más alta de «Menos»,
     // con cuota menor pero más probable. La referencia de mercado se calcula ajustando la media del modelo para que coincida con el mercado en la línea principal.
     if(NC.alt){const od=NB.od&&NB.od[g.id]&&NB.od[g.id].o;if(od){const AM={pts:'player_points_alternate',reb:'player_rebounds_alternate',ast:'player_assists_alternate',tp:'player_threes_alternate'};
       [g.h,g.a].forEach(s=>s.pl.forEach(p=>Object.keys(AM).forEach(st=>{
         if(dup(g,p,st))return;const pre=AM[st]+'|'+nz(p.n)+'|',ks=Object.keys(od).filter(k=>k.startsWith(pre+'Over@')||k.startsWith(pre+'Under@'));if(!ks.length)return;
         const o=nbPropOpts(g,p,st);if(!o||!o.real||!o.ov.q||!o.un.q)return;
-        const PA=nbAnchorPA(o);if(!PA)return;const lines=new Set(ks.map(k=>od[k].p)),gM=NC.ng?null:nbGate(STX[st][0],'Más',true),gm=NC.ng?null:nbGate(STX[st][0],'Menos',true);
+        const PA=nbAnchorPA(o);if(!PA)return;const lines=new Set(ks.map(k=>od[k].p)),gM=nbGate(STX[st][0],'Más',true),gm=nbGate(STX[st][0],'Menos',true);
         lines.forEach(L=>{if(L==null||L===o.L)return;
           const ov=od[pre+'Over@'+L],un=od[pre+'Under@'+L],rO=pOver(PA,L);
-          if(ov&&ov.q&&!(gM&&gM.block)&&nbHrOK(o.P.a.slice(0,10),L,'Más')){put(p.n+' Más '+L+' '+STX[st][0]+' (alt.)',nbAW(st)*pMas(pOver(o.P,L))+(1-nbAW(st))*rO,ov.q,rO);NB.altN++}
-          if(un&&un.q&&!(gm&&gm.block)&&nbHrOK(o.P.a.slice(0,10),L,'Menos')){put(p.n+' Menos '+L+' '+STX[st][0]+' (alt.)',nbAW(st)*(1-pOver(o.P,L))+(1-nbAW(st))*(1-rO),un.q,1-rO);NB.altN++}})})))}}
+          if(ov&&ov.q&&!(gM&&gM.block)&&nbHrOK(o.P.a.slice(0,10),L,'Más')){put(p.n+' Más '+L+' '+STX[st][0]+' (alt.)',Math.max(.05,Math.min(.95,nbAW(st)*pMas(pOver(o.P,L))+(1-nbAW(st))*rO+nbCal(STX[st][0],'Más',true))),ov.q,rO);NB.altN++}
+          if(un&&un.q&&!(gm&&gm.block)&&nbHrOK(o.P.a.slice(0,10),L,'Menos')){put(p.n+' Menos '+L+' '+STX[st][0]+' (alt.)',Math.max(.05,Math.min(.95,nbAW(st)*(1-pOver(o.P,L))+(1-nbAW(st))*(1-rO)+nbCal(STX[st][0],'Menos',true))),un.q,1-rO);NB.altN++}})})))}}
     return{nba:true,ev:g.id,slug:'nba',liga:'NBA',h:g.h.ab,w:g.a.ab,m:g.a.ab+' @ '+g.h.ab,hora:new Date(g.date).toLocaleTimeString('es',{hour:'2-digit',minute:'2-digit'}),ko:g.date,hid:g.h.id,wid:g.a.id,casa:'The Odds API (EE. UU.)',p:[],A:{n:12},B:{n:12},mod:{m,fc},q}})};
 // El escaneo de NBA que hace Combi es silencioso: guarda los datos pero no pinta nada en la pestaña NBA
 const _nbCS=window.nbCombiSource;
@@ -603,7 +609,7 @@ function nbInitGeneralSettings(){
   Object.entries(fields).forEach(([id,key])=>{const e=document.getElementById(id);if(!e)return;e.value=NC[key]??'';e.addEventListener('change',()=>{if(key==='games')NC[key]=Math.max(1,Math.min(10,+e.value||3));else if(key==='per')NC[key]=Math.max(3,Math.min(12,+e.value||8));else NC[key]=e.value;nbSet();});});
   [['nba-mw-general','mw',50],['nba-me-general','me',3],['nba-hr-general','hr',50]].forEach(([id,k,d])=>{const e=document.getElementById(id);if(!e)return;e.value=NC[k]!=null&&NC[k]!==''?NC[k]:d;e.addEventListener('change',()=>{NC[k]=e.value===''?d:+e.value;nbSet();nbDraw()})});
   const bk=document.getElementById('nba-bk-general');if(bk){bk.value=NC.bk||'med';bk.addEventListener('change',()=>{NC.bk=bk.value;nbSet();toast('Vuelve a escanear NBA para usar el nuevo precio de referencia.',4000)})}
-  [['nba-alt-general','alt'],['nba-lp-general','lp'],['nba-ng-general','ng'],['nba-dup-general','dup']].forEach(([id,k])=>{const e=document.getElementById(id);if(!e)return;e.checked=!!NC[k];e.addEventListener('change',()=>{NC[k]=e.checked;nbSet();if(k==='lp'||k==='ng')nbDraw()})});
+  [['nba-alt-general','alt'],['nba-lp-general','lp'],['nba-blk-general','blk'],['nba-dup-general','dup']].forEach(([id,k])=>{const e=document.getElementById(id);if(!e)return;e.checked=!!NC[k];e.addEventListener('change',()=>{NC[k]=e.checked;nbSet();if(k==='lp'||k==='ng')nbDraw()})});
   const save=document.getElementById('nba-settings-save');if(save)save.onclick=()=>{nbSet();const status=document.getElementById('nba-settings-status');if(status)status.textContent='Ajustes NBA guardados en este navegador.';};
 }
 function nbSet(){SV('nbcfg',NC);document.querySelectorAll('#nbday button').forEach((b,i)=>b.classList.toggle('on',i===NC.day))}
